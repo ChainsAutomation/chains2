@@ -6,11 +6,12 @@ import { Button, type Navigate } from "./components";
 import { SendView, type Draft } from "./send";
 import { RulesView } from "./rules";
 import { DevicesView } from "./devices";
+import { FloorPlanView } from "./floorplan";
 import { deviceResource } from "./device-resource";
 import { StateView } from "./state";
 import "./styles.css";
 
-const pages = [["State", "state", "▦"], ["Devices", "devices", "⌂"], ["Watch", "watch", "≋"], ["Send", "send", "＋"], ["Rules", "rules", "≡"], ["Trace Explorer", "trace", "⑂"]] as const;
+const pages = [["State", "state", "▦"], ["Devices", "devices", "⌂"], ["Floor Plan", "floorplan", "⊞"], ["Watch", "watch", "≋"], ["Send", "send", "＋"], ["Rules", "rules", "≡"], ["Trace Explorer", "trace", "⑂"]] as const;
 const pageURL = () => new URL(window.location.href);
 const pageName = (url: URL) => url.pathname.replace(/^\/ui\/?/, "").replace(/\/$/, "") || "state";
 function App() {
@@ -97,7 +98,7 @@ function App() {
   }
   function signedIn() {
     setLoginError(""); setToken(""); setAuth("signed-in"); setConnection("Connecting");
-    devices.start(() => page() === "devices");
+    devices.start(() => page() === "devices" || page() === "floorplan");
     void reloadCatalog();
     stream = new AbortController();
     void watch(stream.signal, receive, setConnection, () => {
@@ -122,7 +123,7 @@ function App() {
   });
   createEffect(() => page(), current => {
     document.title = (pages.find(item => item[1] === current)?.[0] ?? "Operator Console") + " · Chains";
-    if (current === "devices") void devices.reload();
+    if (current === "devices" || current === "floorplan") void devices.reload();
   });
   return <Show when={auth() === "signed-in"} fallback={
     <div class="login-shell"><div class="login-brand"><span class="brand-icon">C</span> Chains</div>
@@ -146,11 +147,14 @@ function App() {
         <div class="sidebar-footer"><div class={connection() === "Live" ? "connection online" : "connection"} role="status"><i />{connection()}</div><button class="signout" onClick={() => void logout()}>Sign out</button></div>
       </aside>
       <main id="content">
-        <Show when={page() === "devices" && devices.problem()}><p class="notice" role="alert">{devices.problem()}</p></Show>
+        <Show when={(page() === "devices" || page() === "floorplan") && devices.problem()}><p class="notice" role="alert">{devices.problem()}</p></Show>
         <Show when={catalogError()}><div class="notice" role="alert">{catalogError()} <button class="quiet" onClick={() => void reloadCatalog()}>Retry</button></div></Show>
         <Show when={rulesVisited()}><div hidden={page() !== "rules"}><RulesView services={services()} api={api} /></div></Show>
         <Switch fallback={<div class="panel empty">Page unavailable. <Button onClick={() => navigate("")}>Open State</Button></div>}>
-          <Match when={page() === "devices"}><DevicesView api={api} entries={devices.home()?.devices} operator actions={devices.actions}
+          <Match when={page() === "devices"}><DevicesView api={api} entries={devices.home()?.devices} operator actions={devices.actions} navigate={navigate}
+            refreshCatalog={() => { void devices.reload(); void reloadCatalog(); }} /></Match>
+          <Match when={page() === "floorplan"}><FloorPlanView api={api} entries={devices.home()?.devices} operator actions={devices.actions}
+            focusDevice={location().searchParams.get("device") ?? ""}
             refreshCatalog={() => { void devices.reload(); void reloadCatalog(); }} /></Match>
           <Match when={page() === "rules"}>{null}</Match>
           <Match when={page() === "state"}><StateView services={services()} load={signal => api<Snapshot>("/state", { signal })} refreshCatalog={reloadCatalog} setAttribute={data => api<SetReceipt>("/actions", jsonBody("POST", data))} /></Match>

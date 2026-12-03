@@ -2,16 +2,68 @@ package chains
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 )
 
+// SpatialPlacement stores optional metric coordinates on a siteplan level.
+type SpatialPlacement struct {
+	LevelID string   `json:"level_id"`
+	XM      float64  `json:"x_m"`
+	YM      float64  `json:"y_m"`
+	ZM      *float64 `json:"z_m,omitempty"`
+	Mount   string   `json:"mount,omitempty"`
+}
+
+func (s *SpatialPlacement) Clone() *SpatialPlacement {
+	if s == nil {
+		return nil
+	}
+	cp := *s
+	if s.ZM != nil {
+		z := *s.ZM
+		cp.ZM = &z
+	}
+	return &cp
+}
+
+func (s *SpatialPlacement) Normalize() error {
+	if s == nil {
+		return nil
+	}
+	s.LevelID = strings.TrimSpace(s.LevelID)
+	if s.LevelID == "" || len(s.LevelID) > 128 || !utf8.ValidString(s.LevelID) || strings.IndexFunc(s.LevelID, unicode.IsControl) >= 0 {
+		return fmt.Errorf("invalid level_id %q", s.LevelID)
+	}
+	if math.IsNaN(s.XM) || math.IsInf(s.XM, 0) || s.XM < -1000 || s.XM > 10000 {
+		return fmt.Errorf("x_m out of range")
+	}
+	if math.IsNaN(s.YM) || math.IsInf(s.YM, 0) || s.YM < -1000 || s.YM > 10000 {
+		return fmt.Errorf("y_m out of range")
+	}
+	if s.ZM != nil {
+		z := *s.ZM
+		if math.IsNaN(z) || math.IsInf(z, 0) || z < -100 || z > 100 {
+			return fmt.Errorf("z_m out of range")
+		}
+	}
+	s.Mount = strings.TrimSpace(s.Mount)
+	switch s.Mount {
+	case "", "floor", "shelf", "rack", "wall", "ceiling", "desk", "outdoor":
+	default:
+		return fmt.Errorf("invalid mount %q", s.Mount)
+	}
+	return nil
+}
+
 // Placement describes where a device lives and the groups it belongs to.
 type Placement struct {
-	Location []string `json:"location,omitempty"`
-	Tags     []string `json:"tags,omitempty"`
+	Location []string          `json:"location,omitempty"`
+	Tags     []string          `json:"tags,omitempty"`
+	Spatial  *SpatialPlacement `json:"spatial,omitempty"`
 }
 
 func (p *Placement) Normalize() error {
@@ -20,6 +72,11 @@ func (p *Placement) Normalize() error {
 	}
 	if err := validateSegments(p.Tags, false); err != nil {
 		return fmt.Errorf("tags: %w", err)
+	}
+	if p.Spatial != nil {
+		if err := p.Spatial.Normalize(); err != nil {
+			return fmt.Errorf("spatial: %w", err)
+		}
 	}
 	p.Tags = slices.Clone(p.Tags)
 	slices.Sort(p.Tags)

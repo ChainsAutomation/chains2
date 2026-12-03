@@ -19,6 +19,7 @@ type placementEdit struct {
 	ctx             context.Context
 	service, device string
 	location, tags  json.RawMessage
+	spatial         json.RawMessage
 	done            chan error
 }
 
@@ -31,7 +32,7 @@ func (e *Engine) editPlacement(ctx context.Context, edit placementEdit) error {
 			if len(field.raw) == 0 {
 				continue
 			}
-			if bytes.Equal(field.raw, []byte("null")) {
+			if bytes.Equal(bytes.TrimSpace(field.raw), []byte("null")) {
 				*field.dst = nil
 				continue
 			}
@@ -41,12 +42,33 @@ func (e *Engine) editPlacement(ctx context.Context, edit placementEdit) error {
 			}
 			*field.dst = &list
 		}
+		if len(edit.spatial) > 0 {
+			if bytes.Equal(bytes.TrimSpace(edit.spatial), []byte("null")) {
+				p.Spatial = nil
+				p.ClearSpatial = true
+			} else {
+				var sp chains.SpatialPlacement
+				dec := json.NewDecoder(bytes.NewReader(edit.spatial))
+				dec.DisallowUnknownFields()
+				if err := dec.Decode(&sp); err != nil || dec.Decode(new(any)) != io.EOF {
+					return p, errors.New("spatial must be a spatial placement object or null")
+				}
+				if err := sp.Normalize(); err != nil {
+					return p, err
+				}
+				p.Spatial = &sp
+				p.ClearSpatial = false
+			}
+		}
 		validation := chains.Placement{}
 		if p.Location != nil {
 			validation.Location = *p.Location
 		}
 		if p.Tags != nil {
 			validation.Tags = *p.Tags
+		}
+		if p.Spatial != nil {
+			validation.Spatial = p.Spatial.Clone()
 		}
 		if err := validation.Normalize(); err != nil {
 			return p, err
@@ -77,14 +99,15 @@ func (e *Engine) deviceRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) ht
 		var body struct {
 			Location json.RawMessage `json:"location"`
 			Tags     json.RawMessage `json:"tags"`
+			Spatial  json.RawMessage `json:"spatial"`
 		}
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
 		decoder.DisallowUnknownFields()
-		if decoder.Decode(&body) != nil || decoder.Decode(new(any)) != io.EOF || (len(body.Location) == 0 && len(body.Tags) == 0) {
-			http.Error(w, "provide location or tags", 400)
+		if decoder.Decode(&body) != nil || decoder.Decode(new(any)) != io.EOF || (len(body.Location) == 0 && len(body.Tags) == 0 && len(body.Spatial) == 0) {
+			http.Error(w, "provide location, tags, or spatial", 400)
 			return
 		}
-		edit := placementEdit{r.Context(), r.PathValue("service"), r.PathValue("device"), body.Location, body.Tags, make(chan error, 1)}
+		edit := placementEdit{r.Context(), r.PathValue("service"), r.PathValue("device"), body.Location, body.Tags, body.Spatial, make(chan error, 1)}
 		select {
 		case e.placementEdits <- edit:
 		case <-r.Context().Done():

@@ -210,6 +210,8 @@ type Authority struct {
 	placements  map[string]PlacementOverride
 	dashboardMu sync.RWMutex
 	dashboard   json.RawMessage
+	sitePlanMu  sync.RWMutex
+	sitePlan    json.RawMessage
 	*View
 	db *database
 	mu sync.Mutex
@@ -231,8 +233,13 @@ func Open(path string) (*Authority, error) {
 		db.close()
 		return nil, err
 	}
+	sitePlan, err := db.sitePlanCache()
+	if err != nil {
+		db.close()
+		return nil, err
+	}
 	v.data.Epoch = chains.ID()
-	a := &Authority{View: v, db: db, defaults: maps.Clone(v.data.Services), placements: placements, dashboard: dash}
+	a := &Authority{View: v, db: db, defaults: maps.Clone(v.data.Services), placements: placements, dashboard: dash, sitePlan: sitePlan}
 	for id, service := range a.defaults {
 		v.data.Services[id] = a.effective(service)
 	}

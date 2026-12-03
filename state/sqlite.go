@@ -20,11 +20,13 @@ import (
 )
 
 type database struct {
-	handle      *C.sqlite3
-	stmtSeen    *C.sqlite3_stmt
-	stmtPut     *C.sqlite3_stmt
-	stmtDashGet *C.sqlite3_stmt
-	stmtDashPut *C.sqlite3_stmt
+	handle          *C.sqlite3
+	stmtSeen        *C.sqlite3_stmt
+	stmtPut         *C.sqlite3_stmt
+	stmtDashGet     *C.sqlite3_stmt
+	stmtDashPut     *C.sqlite3_stmt
+	stmtSitePlanGet *C.sqlite3_stmt
+	stmtSitePlanPut *C.sqlite3_stmt
 }
 
 func openDB(path string) (*database, error) {
@@ -42,7 +44,8 @@ func openDB(path string) (*database, error) {
  CREATE TABLE IF NOT EXISTS entries (kind TEXT NOT NULL, owner TEXT NOT NULL, name TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(kind,owner,name));
  CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY, received INTEGER NOT NULL DEFAULT (unixepoch()));
  CREATE INDEX IF NOT EXISTS seen_received ON seen(received);
- CREATE TABLE IF NOT EXISTS dashboard_catalog (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL);`)
+ CREATE TABLE IF NOT EXISTS dashboard_catalog (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS siteplan_cache (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL);`)
 	if err != nil {
 		d.close()
 		return nil, err
@@ -68,6 +71,8 @@ func openDB(path string) (*database, error) {
 		{&d.stmtPut, "INSERT OR REPLACE INTO entries(kind,owner,name,value) VALUES(?,?,?,?)"},
 		{&d.stmtDashGet, "SELECT value FROM dashboard_catalog WHERE id=1"},
 		{&d.stmtDashPut, "INSERT OR REPLACE INTO dashboard_catalog(id,value) VALUES(1,?)"},
+		{&d.stmtSitePlanGet, "SELECT value FROM siteplan_cache WHERE id=1"},
+		{&d.stmtSitePlanPut, "INSERT OR REPLACE INTO siteplan_cache(id,value) VALUES(1,?)"},
 	} {
 		stmt, err := d.statement(item.query)
 		if err != nil {
@@ -80,13 +85,15 @@ func openDB(path string) (*database, error) {
 }
 
 func (d *database) close() {
-	for _, stmt := range []*C.sqlite3_stmt{d.stmtSeen, d.stmtPut, d.stmtDashGet, d.stmtDashPut} {
-		if stmt != nil {
-			C.sqlite3_finalize(stmt)
+	for _, stmt := range []**C.sqlite3_stmt{&d.stmtSeen, &d.stmtPut, &d.stmtDashGet, &d.stmtDashPut, &d.stmtSitePlanGet, &d.stmtSitePlanPut} {
+		if *stmt != nil {
+			C.sqlite3_finalize(*stmt)
+			*stmt = nil
 		}
 	}
 	if d.handle != nil {
 		C.sqlite3_close(d.handle)
+		d.handle = nil
 	}
 }
 func (d *database) err() error { return errors.New(C.GoString(C.sqlite3_errmsg(d.handle))) }
@@ -291,5 +298,40 @@ func (a *Authority) EditDashboardCatalog(edit func(json.RawMessage) (json.RawMes
 	a.dashboardMu.Lock()
 	a.dashboard = bytes.Clone(next)
 	a.dashboardMu.Unlock()
+	return nil
+}
+
+// SitePlanCache reads the cached siteplan.v1 JSON document outside the replicated State tree.
+func (a *Authority) SitePlanCache() (json.RawMessage, error) {
+	a.sitePlanMu.RLock()
+	defer a.sitePlanMu.RUnlock()
+	if len(a.sitePlan) == 0 {
+		return nil, nil
+	}
+	return bytes.Clone(a.sitePlan), nil
+}
+
+func (d *database) sitePlanCache() (json.RawMessage, error) {
+	defer C.sqlite3_reset(d.stmtSitePlanGet)
+	switch C.sqlite3_step(d.stmtSitePlanGet) {
+	case C.SQLITE_DONE:
+		return nil, nil
+	case C.SQLITE_ROW:
+		return json.RawMessage(C.GoString((*C.char)(unsafe.Pointer(C.sqlite3_column_text(d.stmtSitePlanGet, 0))))), nil
+	default:
+		return nil, d.err()
+	}
+}
+
+// SetSitePlanCache persists the cached siteplan document to SQLite.
+func (a *Authority) SetSitePlanCache(raw json.RawMessage) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if err := a.db.execPrepared(a.db.stmtSitePlanPut, string(raw)); err != nil {
+		return err
+	}
+	a.sitePlanMu.Lock()
+	a.sitePlan = bytes.Clone(raw)
+	a.sitePlanMu.Unlock()
 	return nil
 }

@@ -33,9 +33,12 @@ type Options struct {
 	ActionTimeout   time.Duration
 	Log             *slog.Logger
 	LocalService    LocalService
-	OperatorAPI     bool
-	OperatorTrace   bool
-	OpenOperatorBus func(context.Context, bus.Subscription) (bus.Bus, error)
+	OperatorAPI       bool
+	OperatorTrace     bool
+	OpenOperatorBus   func(context.Context, bus.Subscription) (bus.Bus, error)
+	SitePlanURL       string
+	SitePlanPublicURL string
+	SitePlanToken     string
 }
 
 type Engine struct {
@@ -67,6 +70,7 @@ type Engine struct {
 	local           *hostedService
 	availability    map[string]presence
 	operator        *operatorMonitor
+	sitePlan        *sitePlanManager
 }
 
 type pending struct {
@@ -90,7 +94,7 @@ func Open(ctx context.Context, b bus.Bus, o Options) (*Engine, error) {
 	if log == nil {
 		log = slog.Default()
 	}
-	e := &Engine{node: sdk.Client{Bus: b, Encoding: o.Encoding, Source: o.ID}, authorityID: o.AuthorityID, eventTypes: o.EventTypes, view: state.NewView(), log: log, actions: map[string]*pending{}, seen: map[string]bool{}, snapshotSlots: make(chan struct{}, 4), schemas: map[string]*jsonschema.Resolved{}, availability: map[string]presence{}}
+	e := &Engine{node: sdk.Client{Bus: b, Encoding: o.Encoding, Source: o.ID}, authorityID: o.AuthorityID, eventTypes: o.EventTypes, view: state.NewView(), log: log, actions: map[string]*pending{}, seen: map[string]bool{}, snapshotSlots: make(chan struct{}, 4), schemas: map[string]*jsonschema.Resolved{}, availability: map[string]presence{}, sitePlan: newSitePlanManager(o.SitePlanURL, o.SitePlanPublicURL, o.SitePlanToken)}
 	if o.LocalService != nil {
 		id := o.LocalService.ID()
 		if o.ID != o.AuthorityID || id == o.ID || !chains.Segment(id) {

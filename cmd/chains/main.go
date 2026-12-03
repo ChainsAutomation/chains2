@@ -173,6 +173,7 @@ func runEngine(ctx context.Context, c config) error {
 		ID: c.ID, AuthorityID: c.Authority, Database: c.Database, RuleSources: sources, WebRulesDir: webRulesDir, Rules: compiled, EventTypes: c.Types, Calendar: cal,
 		LocalService: bridge, Encoding: chains.Encoding(c.Encoding),
 		OperatorAPI: c.OperatorAPI, OperatorTrace: c.OperatorTrace,
+		SitePlanURL: c.SitePlanURL, SitePlanPublicURL: c.SitePlanPublicURL, SitePlanToken: c.SitePlanToken,
 		OpenOperatorBus: func(ctx context.Context, sub bus.Subscription) (bus.Bus, error) {
 			return openBus(ctx, c.Bus, c.Namespace, sub)
 		},

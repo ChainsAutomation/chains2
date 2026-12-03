@@ -186,7 +186,7 @@ func (e *Engine) WebHTTP(token string, mappings map[string]HTTPSource, assets fs
 			}
 			api.ServeHTTP(w, r)
 		}))
-		webPages(mux, assets, "ui/index.html", "/ui/{$}", "/ui/state", "/ui/watch", "/ui/send", "/ui/trace", "/ui/rules", "/ui/devices")
+		webPages(mux, assets, "ui/index.html", "/ui/{$}", "/ui/state", "/ui/watch", "/ui/send", "/ui/trace", "/ui/rules", "/ui/devices", "/ui/floorplan")
 		mux.HandleFunc("GET /ui", func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/ui/", http.StatusTemporaryRedirect)
 		})
@@ -195,7 +195,8 @@ func (e *Engine) WebHTTP(token string, mappings map[string]HTTPSource, assets fs
 		sessions := browserSessions{cookie: "chains_household", sessions: map[string]browserSession{}}
 		sessions.routes(mux, householdBase, token, options.HouseholdToken, options.LoopbackProxy)
 		e.dashboardRoutes(mux, &sessions, options.LoopbackProxy)
-		webPages(mux, assets, "index.html", "/{$}", "/devices", "/dashboards", "/dashboards/{id}", "/dashboard-editor", "/dashboard-editor/{id}")
+		e.householdSitePlanRoutes(mux, &sessions)
+		webPages(mux, assets, "index.html", "/{$}", "/devices", "/floorplan", "/dashboards", "/dashboards/{id}", "/dashboard-editor", "/dashboard-editor/{id}")
 	}
 	mux.Handle("GET /assets/", http.FileServerFS(assets))
 	mux.Handle("/", api)

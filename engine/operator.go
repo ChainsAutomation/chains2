@@ -273,6 +273,7 @@ func (e *Engine) operatorRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) 
 	}
 	e.ruleRoutes(mux, auth)
 	e.deviceRoutes(mux, auth)
+	e.operatorSitePlanRoutes(mux, auth)
 	mux.HandleFunc("GET "+operator.Base+"/state", auth(e.operatorState))
 	mux.HandleFunc("GET "+operator.Base+"/services", auth(func(w http.ResponseWriter, _ *http.Request) {
 		services := e.view.Services()

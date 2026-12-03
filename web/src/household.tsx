@@ -3,6 +3,7 @@ import { render } from "@solidjs/web";
 import { HTTPError, jsonBody, requestAt } from "./api";
 import { Button, type Navigate } from "./components";
 import { DevicesView } from "./devices";
+import { FloorPlanView } from "./floorplan";
 import { DashboardCollection, DashboardView, type Control, type Home } from "./home";
 import { deviceResource } from "./device-resource";
 import { DashboardBuilder } from "./dashboard-builder";
@@ -78,7 +79,7 @@ function App() {
     if (!(error instanceof HTTPError && error.status === 401)) setLoginError(error.message);
   });
   createEffect(() => [page(), home(), auth()] as const, ([current, snapshot]) => {
-    document.title = ((current === "dashboards" ? "Dashboards" : current.startsWith("dashboard-editor") ? "Dashboard editor" : current === "devices" ? "All Devices" : undefined) ?? snapshot?.dashboards.find(d => d.id === (dashboardID() || snapshot.home_id))?.name ?? "Home") + " · Chains";
+    document.title = ((current === "dashboards" ? "Dashboards" : current.startsWith("dashboard-editor") ? "Dashboard editor" : current === "devices" ? "All Devices" : current === "floorplan" ? "Floor Plan" : undefined) ?? snapshot?.dashboards.find(d => d.id === (dashboardID() || snapshot.home_id))?.name ?? "Home") + " · Chains";
   });
   createEffect(() => page(), () => {
     void reloadHome();
@@ -99,6 +100,7 @@ function App() {
         <nav aria-label="Main navigation">
           <a href="/" aria-current={!page() ? "page" : undefined} onClick={e => openLink(e, "")}>Home</a>
           <a href="/devices" aria-current={page() === "devices" ? "page" : undefined} onClick={e => openLink(e, "devices")}>All Devices</a>
+          <a href="/floorplan" aria-current={page() === "floorplan" ? "page" : undefined} onClick={e => openLink(e, "floorplan")}>Floor Plan</a>
           <a href="/dashboards" aria-current={page() === "dashboards" ? "page" : undefined} onClick={e => openLink(e, "dashboards")}>Dashboards</a>
           <For each={(home()?.dashboards ?? []).filter(d => d.pinned).map(d => d.id)}>{id =>
             <a href={"/dashboards/" + id} aria-current={dashboardID() === id ? "page" : undefined}
@@ -112,7 +114,8 @@ function App() {
         <Show when={loginError()}><p class="notice" role="alert">{loginError()}</p></Show>
         <Switch fallback={<div class="panel empty">Page unavailable. <Button onClick={() => navigate("")}>Open Home</Button></div>}>
           <Match when={!page() || dashboardID()}><DashboardView id={dashboardID()} home={home()} actions={actions} navigate={navigate} /></Match>
-          <Match when={page() === "devices"}><DevicesView api={api} entries={home()?.devices} operator={false} actions={actions} refreshCatalog={() => void reloadHome()} /></Match>
+          <Match when={page() === "devices"}><DevicesView api={api} entries={home()?.devices} operator={false} actions={actions} navigate={navigate} refreshCatalog={() => void reloadHome()} /></Match>
+          <Match when={page() === "floorplan"}><FloorPlanView api={api} entries={home()?.devices} operator={false} actions={actions} focusDevice={location().searchParams.get("device") ?? ""} refreshCatalog={() => void reloadHome()} /></Match>
           <Match when={page() === "dashboards"}>
             <DashboardCollection home={home()} navigate={navigate} />
           </Match>

@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { jsonBody, type DeviceEntry } from "./api";
 import { DeviceCard, deviceKey as key, type CardActions } from "./home";
-import { Button, Empty, Heading, options, Picker } from "./components";
+import { Button, Empty, Heading, options, Picker, type Navigate } from "./components";
 
 type Scope = { path?: string[]; pattern?: string; unassigned?: boolean; tags: string[]; deviceClass: string };
 type LocationNode = { name: string; path: string[]; children: Map<string, LocationNode> };
@@ -48,7 +48,7 @@ function LocationTree(props: { nodes: Map<string, LocationNode>; active?: string
   }}</For></ul>;
 }
 
-export function DevicesView(props: { entries?: DeviceEntry[]; operator: boolean; actions: CardActions; refreshCatalog: () => void; api: <T>(path: string, init?: RequestInit) => Promise<T> }) {
+export function DevicesView(props: { entries?: DeviceEntry[]; operator: boolean; actions: CardActions; refreshCatalog: () => void; api: <T>(path: string, init?: RequestInit) => Promise<T>; navigate?: Navigate }) {
   const [search, setSearch] = createSignal("");
   const [scope, setScope] = createSignal<Scope>({ tags: [], deviceClass: "" });
   const [pattern, setPattern] = createSignal("");
@@ -144,6 +144,11 @@ export function DevicesView(props: { entries?: DeviceEntry[]; operator: boolean;
                 <For each={groups().get(group)?.devices ?? []}>{id => {
                   const entry = () => byID().get(id)!;
                   return <DeviceCard entry={entry()} actions={props.actions} edit={props.operator ? () => edit(entry()) : undefined}>
+                    <Show when={props.navigate && entry().device.spatial}>
+                      <button type="button" class="quiet" onClick={() => props.navigate?.("floorplan", { device: id })}>
+                        Show on floor plan
+                      </button>
+                    </Show>
                     <Show when={editing() === id}>
                       <form class="device-placement" onSubmit={event => { event.preventDefault(); const body = {
                         ...(placementLocation() !== initial()?.location ? { location: splitLines(placementLocation()) } : {}),

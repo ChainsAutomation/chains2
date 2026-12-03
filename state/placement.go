@@ -9,8 +9,10 @@ import (
 
 // PlacementOverride uses nil fields to inherit the service's registered defaults.
 type PlacementOverride struct {
-	Location *[]string `json:"location,omitempty"`
-	Tags     *[]string `json:"tags,omitempty"`
+	Location     *[]string                `json:"location,omitempty"`
+	Tags         *[]string                `json:"tags,omitempty"`
+	Spatial      *chains.SpatialPlacement `json:"spatial,omitempty"`
+	ClearSpatial bool                     `json:"clear_spatial,omitempty"`
 }
 
 type placementWrite struct {
@@ -37,6 +39,11 @@ func (a *Authority) effective(s chains.Service) chains.Service {
 		}
 		if p.Tags != nil {
 			device.Tags = *p.Tags
+		}
+		if p.ClearSpatial {
+			device.Spatial = nil
+		} else if p.Spatial != nil {
+			device.Spatial = p.Spatial.Clone()
 		}
 	}
 	return s

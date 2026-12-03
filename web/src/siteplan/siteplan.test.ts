@@ -1,0 +1,172 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildLocationTree,
+  createSampleSitePlan,
+  effectiveLevelFootprint,
+  floorLabel,
+  parseDottedLocation,
+  resolveZonePaths,
+  validateSitePlan,
+  type PlacedItem,
+} from './schema.ts';
+import {
+  clusterPlacedItems,
+  distanceM,
+  localToSite,
+  pointInPolygon,
+  polygonAreaM2,
+  resizeWallToLength,
+  resolveOverlappingZones,
+  siteToLocal,
+} from './geometry.ts';
+import { decomposeWall, exportSitePlanSvg } from './svg.ts';
+
+describe('siteplan schema & validation', () => {
+  it('validates the built-in sample property plan cleanly', () => {
+    const plan = createSampleSitePlan();
+    assert.deepEqual(validateSitePlan(plan), []);
+    const paths = resolveZonePaths(plan);
+    assert.equal(paths.get('z-h1-table')?.dotted, 'House_2nd.bedroom.table');
+    assert.equal(paths.get('z-h0-rack')?.dotted, 'House_ground.tech_room.rack');
+    assert.equal(paths.get('z-garden')?.dotted, 'Garden');
+    assert.equal(paths.get('z-patio')?.dotted, 'Garden.patio');
+  });
+
+  it('rejects duplicate sibling zone paths on the same level while allowing same slug on different levels', () => {
+    const plan = createSampleSitePlan();
+    // Adding bedroom on Ground Floor is distinct from House_2nd.bedroom -> valid!
+    plan.zones.push({
+      id: 'z-h0-bed', level_id: 'lvl:house-0', parent_id: null, slug: 'bedroom', name: 'Guest Bedroom',
+      kind: 'bedroom', polygon: [[0, 0], [2, 0], [2, 2], [0, 2]],
+    });
+    assert.deepEqual(validateSitePlan(plan), []);
+
+    // Duplicate House_ground.bedroom -> rejected!
+    plan.zones.push({
+      id: 'z-h0-bed-dup', level_id: 'lvl:house-0', parent_id: null, slug: 'bedroom', name: 'Duplicate Bedroom',
+      kind: 'bedroom', polygon: [[2, 0], [4, 0], [4, 2], [2, 2]],
+    });
+    const errors = validateSitePlan(plan);
+    assert.ok(errors.some(e => e.includes('House_ground.bedroom')));
+  });
+
+  it('formats Norwegian floor labels starting at 1st floor for ground level', () => {
+    assert.equal(floorLabel(-2), 'Basement 2');
+    assert.equal(floorLabel(-1), 'Basement');
+    assert.equal(floorLabel(0), '1st floor');
+    assert.equal(floorLabel(1), '2nd floor');
+    assert.equal(floorLabel(2), '3rd floor');
+    assert.equal(floorLabel(3), '4th floor');
+  });
+
+  it('supports optional smaller per-level footprints overriding the building footprint', () => {
+    const plan = createSampleSitePlan();
+    const house = plan.buildings.find(b => b.id === 'bld:house')!;
+    const floor2 = plan.levels.find(l => l.id === 'lvl:house-1')!;
+    assert.deepEqual(effectiveLevelFootprint(floor2, house), house.footprint);
+
+    floor2.footprint = [[0, 0], [7.5, 0], [7.5, 6.0], [0, 6.0]];
+    assert.deepEqual(validateSitePlan(plan), []);
+    assert.equal(polygonAreaM2(effectiveLevelFootprint(floor2, house)!), 45);
+    const svg = exportSitePlanSvg(plan, [], { levelId: floor2.id });
+    assert.ok(svg.includes('url(#exp-roof-hatch)'));
+
+    floor2.footprint = [[0, 0], [5, 0], [5, 0]];
+    assert.ok(validateSitePlan(plan).some(e => e.includes('custom footprint')));
+  });
+
+  it('validates dotted location paths matching chains-automation ADR 0004', () => {
+    assert.deepEqual(parseDottedLocation('House_ground.bedroom.table.shelf_2'), {
+      segments: ['House_ground', 'bedroom', 'table', 'shelf_2'],
+      error: null,
+    });
+    assert.ok(parseDottedLocation('House_ground..table').error);
+    assert.ok(parseDottedLocation('House_ground.*.table').error);
+    assert.ok(parseDottedLocation('').error);
+  });
+});
+
+describe('siteplan geometry, overlapping zones & stack clustering', () => {
+  it('computes polygon area, point-in-polygon, and rotated building transforms', () => {
+    const rect: [number, number][] = [[0, 0], [4, 0], [4, 3], [0, 3]];
+    assert.equal(polygonAreaM2(rect), 12);
+    assert.equal(pointInPolygon([2, 1.5], rect), true);
+    assert.equal(pointInPolygon([5, 1.5], rect), false);
+
+    const bld = { id: 'b1', name: 'B', origin_m: [10, 5] as [number, number], rotation_deg: 90, footprint: rect };
+    const world = localToSite([2, 0], bld);
+    assert.ok(Math.abs(world[0] - 10) < 1e-6 && Math.abs(world[1] - 7) < 1e-6);
+    const back = siteToLocal(world, bld);
+    assert.ok(Math.abs(back[0] - 2) < 1e-6 && Math.abs(back[1] - 0) < 1e-6);
+  });
+
+  it('supports non-rectangular house footprints (main rect + vindfang + side back wing)', () => {
+    // 10m x 7m main house + 2m x 2m vindfang on south entrance + 4m x 3m wing on north-east back
+    const customHouse: [number, number][] = [
+      [0, 0], [6, 0], [6, -3], [10, -3], [10, 7],
+      [6, 7], [6, 9], [4, 9], [4, 7], [0, 7],
+    ];
+    // Expected area: 10*7 (70) + 4*3 (12) + 2*2 (4) = 86 m²
+    assert.equal(polygonAreaM2(customHouse), 86);
+    assert.equal(pointInPolygon([5, 8], customHouse), true);   // inside vindfang
+    assert.equal(pointInPolygon([8, -1.5], customHouse), true); // inside back wing
+    assert.equal(pointInPolygon([2, -1.5], customHouse), false); // outside in concave cutout beside back wing
+    assert.equal(pointInPolygon([1.5, 8], customHouse), false);  // outside beside vindfang
+  });
+
+  it('resizes a wall to an exact meter length', () => {
+    const plan = createSampleSitePlan();
+    const wall = plan.walls[0];
+    const resized = resizeWallToLength(wall, 6.25);
+    assert.ok(Math.abs(distanceM(resized.a, resized.b) - 6.25) < 0.01);
+  });
+
+  it('detects all overlapping zones at a point ordered most-specific first', () => {
+    const plan = createSampleSitePlan();
+    // (1.0, 0.6) on House Ground Floor is inside:
+    // 1. House_ground.livingroom.media_bench (depth 3)
+    // 2. House_ground.open_living (depth 2, smaller area than livingroom)
+    // 3. House_ground.livingroom (depth 2)
+    const candidates = resolveOverlappingZones(plan, 'lvl:house-0', 1.0, 0.6);
+    assert.equal(candidates.length, 3);
+    assert.equal(candidates[0].dotted, 'House_ground.livingroom.media_bench');
+    assert.deepEqual(
+      candidates.map(c => c.dotted).sort(),
+      ['House_ground.livingroom', 'House_ground.livingroom.media_bench', 'House_ground.open_living'],
+    );
+  });
+
+  it('clusters co-located devices on shelves/racks sorted top-to-bottom by z_m', () => {
+    const items: PlacedItem[] = [
+      { id: 'd1', label: 'Bottom Switch', kind: 'device', role: 'switch', status: 'up', level_id: 'lvl:house-0', x_m: 10.4, y_m: 5.0, z_m: 0.4, mount: 'rack', location_path: 'House_ground.tech_room.rack.u1', location_segments: ['House_ground', 'tech_room', 'rack', 'u1'] },
+      { id: 'd2', label: 'Top Router', kind: 'device', role: 'router', status: 'up', level_id: 'lvl:house-0', x_m: 10.45, y_m: 5.05, z_m: 1.8, mount: 'rack', location_path: 'House_ground.tech_room.rack.u8', location_segments: ['House_ground', 'tech_room', 'rack', 'u8'] },
+      { id: 'd3', label: 'Living AP', kind: 'device', role: 'ap', status: 'up', level_id: 'lvl:house-0', x_m: 2.0, y_m: 4.0, z_m: 2.3, mount: 'ceiling', location_path: 'House_ground.livingroom', location_segments: ['House_ground', 'livingroom'] },
+    ];
+    const clusters = clusterPlacedItems(items, 0.35);
+    assert.equal(clusters.length, 2);
+    const rackCluster = clusters.find(c => c.items.length === 2);
+    assert.ok(rackCluster);
+    assert.deepEqual(rackCluster.items.map(i => i.id), ['d2', 'd1']);
+
+    const tree = buildLocationTree(createSampleSitePlan(), items);
+    assert.ok(tree.some(n => n.segment === 'House_ground'));
+  });
+});
+
+describe('siteplan SVG decomposition & export', () => {
+  it('decomposes walls with doors/windows and exports standalone SVG', () => {
+    const plan = createSampleSitePlan();
+    const southWall = plan.walls.find(w => w.id === 'w-h0-s')!;
+    const { segments, openings } = decomposeWall(southWall);
+    assert.equal(segments.length, 3);
+    assert.equal(openings.length, 2);
+    assert.ok(openings[0].doorArcPath);
+
+    const svg = exportSitePlanSvg(plan, [], { ordinal: 0, showDimensions: true });
+    assert.ok(svg.startsWith('<?xml'));
+    assert.ok(svg.includes('<svg'));
+    assert.ok(svg.includes('Living Room'));
+    assert.ok(svg.includes('Garage Bay'));
+  });
+});

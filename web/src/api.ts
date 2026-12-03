@@ -15,7 +15,27 @@ export interface Schema {
 export interface Attribute { schema: Schema; label?: string; description?: string; unit?: string;
   setter?: { action: string; schema_version: string; argument: string; label?: string } }
 export const attributeLabel = (id: string, attr?: Attribute) => attr?.label || id.replaceAll("_", " ");
-export interface Device { id: string; name: string; classes: string[]; location?: string[]; tags?: string[]; description?: string; attributes?: Record<string, Attribute>; actions?: string[] }
+import type { SitePlan } from "./siteplan/schema.ts";
+
+export interface SpatialPlacement {
+  level_id: string;
+  x_m: number;
+  y_m: number;
+  z_m?: number | null;
+  mount?: string;
+}
+export interface SitePlanResponse {
+  plan: SitePlan | null;
+  plan_id?: string;
+  revision: number;
+  updated_at?: string;
+  synced_at?: string;
+  editor_url?: string;
+  upstream_configured: boolean;
+  stale?: boolean;
+  error?: string;
+}
+export interface Device { id: string; name: string; classes: string[]; location?: string[]; tags?: string[]; spatial?: SpatialPlacement | null; description?: string; attributes?: Record<string, Attribute>; actions?: string[] }
 export type Reading = { value: Json; observed_at: string; changed_at: string; revision: number };
 export type DeviceEntry = { service_id: string; service_name: string; service_type: string; device: Device; state: Record<string, Reading> };
 export type DeviceList = { revision: number; devices: DeviceEntry[] };
