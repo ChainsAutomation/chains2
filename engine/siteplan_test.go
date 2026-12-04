@@ -107,9 +107,9 @@ func TestSpatialPlacementAndSitePlanSync(t *testing.T) {
 		}
 	}
 
-	// Operator PATCH spatial placement + location.
+	// Operator PATCH spatial placement + location + sparse attrs (blank value stripped).
 	patchReq := httptest.NewRequest(http.MethodPatch, "http://127.0.0.1"+operator.Base+"/devices/zigbee/lamp1/placement",
-		strings.NewReader(`{"location":["house","living_room"],"spatial":{"level_id":"house-g","x_m":4.2,"y_m":3.1,"z_m":2.4,"mount":"ceiling"}}`))
+		strings.NewReader(`{"location":["house","living_room"],"spatial":{"level_id":"house-g","x_m":4.2,"y_m":3.1,"z_m":2.4,"mount":"ceiling"},"attrs":{"height":"high","unused":"   "}}`))
 	patchReq.Header.Set("Authorization", "Bearer op-secret")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, patchReq)
@@ -120,6 +120,31 @@ func TestSpatialPlacementAndSitePlanSync(t *testing.T) {
 	_, d, ok := e.view.ServiceDevice("zigbee", "lamp1")
 	if !ok || d.Spatial == nil || d.Spatial.LevelID != "house-g" || d.Spatial.XM != 4.2 || d.Spatial.ZM == nil || *d.Spatial.ZM != 2.4 || d.Spatial.Mount != "ceiling" {
 		t.Fatalf("unexpected spatial placement: %+v", d.Spatial)
+	}
+	if len(d.Attrs) != 1 || d.Attrs["height"] != "high" {
+		t.Fatalf("expected sparse attrs {height:high} with blank stripped, got %+v", d.Attrs)
+	}
+
+	// Verify Placement JSON (used on MQTT events) stays lean without spatial or attrs.
+	placementJSON, _ := json.Marshal(d.Placement)
+	if strings.Contains(string(placementJSON), "spatial") || strings.Contains(string(placementJSON), "attrs") {
+		t.Fatalf("expected lean event Placement JSON, got %s", placementJSON)
+	}
+
+	// Verify GET /devices?attr=height=high filters by sparse attrs.
+	listReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1"+operator.Base+"/devices?attr=height=high", nil)
+	listReq.Header.Set("Authorization", "Bearer op-secret")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, listReq)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"lamp1"`) {
+		t.Fatalf("GET /devices?attr=height=high failed: %d %s", rec.Code, rec.Body.String())
+	}
+	missReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1"+operator.Base+"/devices?attr=height=low", nil)
+	missReq.Header.Set("Authorization", "Bearer op-secret")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, missReq)
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `"lamp1"`) {
+		t.Fatalf("GET /devices?attr=height=low unexpectedly matched lamp1: %s", rec.Body.String())
 	}
 
 	// Operator GET siteplan fetches from upstream and caches in SQLite.

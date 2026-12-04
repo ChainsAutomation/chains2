@@ -457,6 +457,16 @@ func (e *Engine) register(ctx context.Context, m chains.Message) error {
 		if err := s.Devices[i].Placement.Normalize(); err != nil {
 			return fmt.Errorf("device %q: %w", s.Devices[i].ID, err)
 		}
+		if s.Devices[i].Spatial != nil {
+			if err := s.Devices[i].Spatial.Normalize(); err != nil {
+				return fmt.Errorf("device %q: spatial: %w", s.Devices[i].ID, err)
+			}
+		}
+		normAttrs, err := chains.NormalizeAttrs(s.Devices[i].Attrs)
+		if err != nil {
+			return fmt.Errorf("device %q: %w", s.Devices[i].ID, err)
+		}
+		s.Devices[i].Attrs = normAttrs
 		if err := e.describeDevice(s, &s.Devices[i]); err != nil {
 			return fmt.Errorf("device %q: %w", s.Devices[i].ID, err)
 		}

@@ -59,11 +59,61 @@ func (s *SpatialPlacement) Normalize() error {
 	return nil
 }
 
+// NormalizeAttrs strips blank values and validates sparse device placement attributes.
+// Returns nil when empty so omitempty leaves JSON payloads untouched.
+func NormalizeAttrs(in map[string]string) (map[string]string, error) {
+	if len(in) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]string, len(in))
+	for rawKey, rawVal := range in {
+		key := strings.TrimSpace(rawKey)
+		val := strings.TrimSpace(rawVal)
+		if val == "" {
+			continue
+		}
+		if key == "" || len(key) > 64 || !validAttrKey(key) {
+			return nil, fmt.Errorf("attrs: invalid key %q", rawKey)
+		}
+		if len(val) > 128 || !utf8.ValidString(val) || strings.IndexFunc(val, unicode.IsControl) >= 0 {
+			return nil, fmt.Errorf("attrs: invalid value for %q", key)
+		}
+		out[key] = val
+	}
+	if len(out) > 32 {
+		return nil, fmt.Errorf("attrs: at most 32 attributes are supported")
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
+}
+
+func validAttrKey(key string) bool {
+	for _, r := range key {
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+func CloneAttrs(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
 // Placement describes where a device lives and the groups it belongs to.
+// Kept intentionally lean because Placement is stamped onto committed observation events.
 type Placement struct {
-	Location []string          `json:"location,omitempty"`
-	Tags     []string          `json:"tags,omitempty"`
-	Spatial  *SpatialPlacement `json:"spatial,omitempty"`
+	Location []string `json:"location,omitempty"`
+	Tags     []string `json:"tags,omitempty"`
 }
 
 func (p *Placement) Normalize() error {
@@ -72,11 +122,6 @@ func (p *Placement) Normalize() error {
 	}
 	if err := validateSegments(p.Tags, false); err != nil {
 		return fmt.Errorf("tags: %w", err)
-	}
-	if p.Spatial != nil {
-		if err := p.Spatial.Normalize(); err != nil {
-			return fmt.Errorf("spatial: %w", err)
-		}
 	}
 	p.Tags = slices.Clone(p.Tags)
 	slices.Sort(p.Tags)
@@ -102,9 +147,10 @@ func validateSegments(parts []string, pattern bool) error {
 type PlacementFilter struct {
 	Location []string
 	Tags     []string
+	Attrs    map[string]string
 }
 
-func (f PlacementFilter) Active() bool { return len(f.Location) > 0 || len(f.Tags) > 0 }
+func (f PlacementFilter) Active() bool { return len(f.Location) > 0 || len(f.Tags) > 0 || len(f.Attrs) > 0 }
 
 func (f PlacementFilter) Match(p Placement) bool {
 	if len(f.Location) > 0 && (len(p.Location) == 0 || !matchLocation(f.Location, p.Location)) {
@@ -112,6 +158,15 @@ func (f PlacementFilter) Match(p Placement) bool {
 	}
 	for _, t := range f.Tags {
 		if !slices.Contains(p.Tags, t) {
+			return false
+		}
+	}
+	return true
+}
+
+func (f PlacementFilter) MatchAttrs(attrs map[string]string) bool {
+	for k, want := range f.Attrs {
+		if attrs[k] != want {
 			return false
 		}
 	}
@@ -171,6 +226,30 @@ func ParsePlacementFilter(selectors map[string]any) (PlacementFilter, error) {
 			return f, fmt.Errorf("tag needs a string")
 		}
 		f.Tags = append(slices.Clone(f.Tags), tag)
+	}
+	if v, ok := selectors["attrs"]; ok {
+		rawAttrs := map[string]string{}
+		switch typed := v.(type) {
+		case map[string]string:
+			for k, val := range typed {
+				rawAttrs[k] = val
+			}
+		case map[string]any:
+			for k, val := range typed {
+				str, ok := val.(string)
+				if !ok {
+					return f, fmt.Errorf("attrs.%s must be a string", k)
+				}
+				rawAttrs[k] = str
+			}
+		default:
+			return f, fmt.Errorf("attrs needs a string map")
+		}
+		norm, err := NormalizeAttrs(rawAttrs)
+		if err != nil {
+			return f, err
+		}
+		f.Attrs = norm
 	}
 	return f, validateSegments(f.Tags, false)
 }

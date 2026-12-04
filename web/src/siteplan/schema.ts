@@ -101,6 +101,18 @@ export type SitePlan = {
 };
 
 export type MountKind = 'floor' | 'shelf' | 'rack' | 'wall' | 'ceiling' | 'desk' | 'outdoor';
+export type HeightBand = 'low' | 'mid' | 'high';
+export const HEIGHT_BANDS: readonly HeightBand[] = ['low', 'mid', 'high'] as const;
+
+export function deriveHeightBand(zM: number | null | undefined, ceilingM?: number | null): HeightBand | null {
+  if (zM === null || zM === undefined || !Number.isFinite(zM)) return null;
+  const ceil = ceilingM && Number.isFinite(ceilingM) && ceilingM > 0.5 ? ceilingM : 2.4;
+  const lowCut = Math.min(0.8, ceil * 0.33);
+  const highCut = Math.min(1.8, ceil * 0.75);
+  if (zM < lowCut) return 'low';
+  if (zM > highCut) return 'high';
+  return 'mid';
+}
 
 export type DevicePlacement = {
   record_id: string;
@@ -109,6 +121,7 @@ export type DevicePlacement = {
   y_m: number;
   z_m: number | null;
   mount: MountKind | null;
+  attrs?: Record<string, string>;
   location_path: string;
   location_segments: string[];
   updated_at: string;
@@ -139,6 +152,7 @@ export type PlacedItem = {
   y_m: number;
   z_m: number | null;
   mount: MountKind | null;
+  attrs?: Record<string, string>;
   location_path: string;
   location_segments: string[];
 };

@@ -54,6 +54,8 @@ type Message struct {
 
 type Device struct {
 	Placement
+	Spatial     *SpatialPlacement    `json:"spatial,omitempty"`
+	Attrs       map[string]string    `json:"attrs,omitempty"`
 	ID          string               `json:"id"`
 	Name        string               `json:"name"`
 	Classes     []string             `json:"classes"`

@@ -580,7 +580,7 @@ func observationMatch(pattern map[string]any, overrideDevice *DeviceRef, placeme
 
 func extractPlacement(selectors map[string]any) (chains.PlacementFilter, error) {
 	filter, err := chains.ParsePlacementFilter(selectors)
-	for _, field := range []string{"location", "tags", "tag"} {
+	for _, field := range []string{"location", "tags", "tag", "attrs"} {
 		delete(selectors, field)
 	}
 	return filter, err

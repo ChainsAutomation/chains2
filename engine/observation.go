@@ -226,7 +226,7 @@ func (e *Engine) ResolveDevices(selectors map[string]string, placement chains.Pl
 			continue
 		}
 		for _, device := range service.Devices {
-			if !placement.Match(device.Placement) {
+			if !placement.Match(device.Placement) || !placement.MatchAttrs(device.Attrs) {
 				continue
 			}
 			if class := selectors["device_class"]; class != "" && !slices.Contains(device.Classes, class) {

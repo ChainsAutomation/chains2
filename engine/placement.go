@@ -20,6 +20,7 @@ type placementEdit struct {
 	service, device string
 	location, tags  json.RawMessage
 	spatial         json.RawMessage
+	attrs           json.RawMessage
 	done            chan error
 }
 
@@ -60,15 +61,32 @@ func (e *Engine) editPlacement(ctx context.Context, edit placementEdit) error {
 				p.ClearSpatial = false
 			}
 		}
+		if len(edit.attrs) > 0 {
+			if bytes.Equal(bytes.TrimSpace(edit.attrs), []byte("null")) {
+				p.Attrs = nil
+			} else {
+				var raw map[string]string
+				if err := json.Unmarshal(edit.attrs, &raw); err != nil {
+					return p, errors.New("attrs must be a string map or null")
+				}
+				norm, err := chains.NormalizeAttrs(raw)
+				if err != nil {
+					return p, err
+				}
+				if norm == nil {
+					empty := map[string]string{}
+					p.Attrs = &empty
+				} else {
+					p.Attrs = &norm
+				}
+			}
+		}
 		validation := chains.Placement{}
 		if p.Location != nil {
 			validation.Location = *p.Location
 		}
 		if p.Tags != nil {
 			validation.Tags = *p.Tags
-		}
-		if p.Spatial != nil {
-			validation.Spatial = p.Spatial.Clone()
 		}
 		if err := validation.Normalize(); err != nil {
 			return p, err
@@ -100,14 +118,15 @@ func (e *Engine) deviceRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) ht
 			Location json.RawMessage `json:"location"`
 			Tags     json.RawMessage `json:"tags"`
 			Spatial  json.RawMessage `json:"spatial"`
+			Attrs    json.RawMessage `json:"attrs"`
 		}
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
 		decoder.DisallowUnknownFields()
-		if decoder.Decode(&body) != nil || decoder.Decode(new(any)) != io.EOF || (len(body.Location) == 0 && len(body.Tags) == 0 && len(body.Spatial) == 0) {
-			http.Error(w, "provide location, tags, or spatial", 400)
+		if decoder.Decode(&body) != nil || decoder.Decode(new(any)) != io.EOF || (len(body.Location) == 0 && len(body.Tags) == 0 && len(body.Spatial) == 0 && len(body.Attrs) == 0) {
+			http.Error(w, "provide location, tags, spatial, or attrs", 400)
 			return
 		}
-		edit := placementEdit{r.Context(), r.PathValue("service"), r.PathValue("device"), body.Location, body.Tags, body.Spatial, make(chan error, 1)}
+		edit := placementEdit{r.Context(), r.PathValue("service"), r.PathValue("device"), body.Location, body.Tags, body.Spatial, body.Attrs, make(chan error, 1)}
 		select {
 		case e.placementEdits <- edit:
 		case <-r.Context().Done():
@@ -154,6 +173,21 @@ func (e *Engine) listDevices(w http.ResponseWriter, r *http.Request) {
 	if tags := q["tag"]; len(tags) > 0 {
 		input["tags"] = tags
 	}
+	if attrs := q["attr"]; len(attrs) > 0 {
+		parsed := map[string]string{}
+		for _, pair := range attrs {
+			k, v, ok := strings.Cut(pair, "=")
+			if !ok {
+				k, v, ok = strings.Cut(pair, ":")
+			}
+			if !ok || strings.TrimSpace(k) == "" || strings.TrimSpace(v) == "" {
+				http.Error(w, "attr must be key=value", 400)
+				return
+			}
+			parsed[k] = v
+		}
+		input["attrs"] = parsed
+	}
 	filter, err := chains.ParsePlacementFilter(input)
 	if err != nil {
 		http.Error(w, err.Error(), 400)
@@ -167,7 +201,7 @@ func (e *Engine) listDevices(w http.ResponseWriter, r *http.Request) {
 		revision = s.Revision
 		for _, service := range s.Services {
 			for _, d := range service.Devices {
-				if unassigned && len(d.Location) > 0 || class != "" && !slices.Contains(d.Classes, class) || !filter.Match(d.Placement) {
+				if unassigned && len(d.Location) > 0 || class != "" && !slices.Contains(d.Classes, class) || !filter.Match(d.Placement) || !filter.MatchAttrs(d.Attrs) {
 					continue
 				}
 				values := map[string]state.Attribute{}

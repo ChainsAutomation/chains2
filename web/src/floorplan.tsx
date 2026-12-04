@@ -10,9 +10,12 @@ import {
   siteToLocal,
 } from "./siteplan/geometry.ts";
 import {
+  deriveHeightBand,
   effectiveLevelFootprint,
   floorLabel,
+  HEIGHT_BANDS,
   type Building,
+  type HeightBand,
   type Level,
   type MountKind,
   type PlacedItem,
@@ -40,6 +43,7 @@ interface PlacedDeviceMeta {
   localY: number;
   levelId: string;
   z_m: number | null;
+  heightBand: HeightBand | null;
 }
 
 interface DeviceStack {
@@ -144,6 +148,22 @@ function deviceLiveSummary(entry: DeviceEntry): LiveSummary {
   return { active: false, badge: "", color: "#5145cc" };
 }
 
+function heightTag(band: HeightBand | null): string {
+  if (band === "high") return "H";
+  if (band === "mid") return "M";
+  if (band === "low") return "L";
+  return "";
+}
+
+function effectiveHeightBand(entry: DeviceEntry, plan: SitePlan | null): HeightBand | null {
+  const explicit = entry.device.attrs?.height?.toLowerCase();
+  if (explicit === "low" || explicit === "mid" || explicit === "high") return explicit;
+  const sp = entry.device.spatial;
+  if (!sp || sp.z_m == null) return null;
+  const lvl = plan ? getLevel(plan, sp.level_id) : undefined;
+  return deriveHeightBand(sp.z_m, lvl?.ceiling_height_m);
+}
+
 function climateTintForTemp(temp: number): string {
   if (temp < 19) return "#dbeafe";
   if (temp <= 23) return "#dcfce7";
@@ -178,6 +198,7 @@ export function FloorPlanView(props: {
   const [classFilter, setClassFilter] = createSignal("");
   const [tagFilter, setTagFilter] = createSignal("");
   const [serviceFilter, setServiceFilter] = createSignal("");
+  const [heightFilter, setHeightFilter] = createSignal<"" | HeightBand>("");
   const [onlyActive, setOnlyActive] = createSignal(false);
 
   // Interactive selection & placement state
@@ -190,6 +211,8 @@ export function FloorPlanView(props: {
     y_m: number;
     z_m: string;
     mount: string;
+    height: string;
+    extraAttrs: { key: string; value: string }[];
     selectedZonePath: string[];
     customLeaf: string;
     tags: string;
@@ -331,7 +354,9 @@ export function FloorPlanView(props: {
     const cls = classFilter();
     const tag = tagFilter();
     const svc = serviceFilter();
+    const hgt = heightFilter();
     const act = onlyActive();
+    const p = plan();
     const isPattern = q.includes("*") || q.includes(".");
     const patternParts = isPattern ? search().trim().split(".") : null;
 
@@ -340,10 +365,12 @@ export function FloorPlanView(props: {
       if (cls && !device.classes.includes(cls)) return false;
       if (tag && !(device.tags ?? []).includes(tag)) return false;
       if (svc && entry.service_id !== svc) return false;
+      if (hgt && effectiveHeightBand(entry, p) !== hgt) return false;
       if (act && !deviceLiveSummary(entry).active) return false;
       if (q) {
         const loc = device.location ?? [];
-        const textMatch = [device.name, device.id, entry.service_name, ...loc, ...(device.tags ?? []), ...device.classes]
+        const attrTokens = Object.entries(device.attrs ?? {}).flatMap(([k, v]) => [k, v, `${k}=${v}`]);
+        const textMatch = [device.name, device.id, entry.service_name, ...loc, ...(device.tags ?? []), ...device.classes, ...attrTokens]
           .join(" ")
           .toLowerCase()
           .includes(q);
@@ -369,6 +396,7 @@ export function FloorPlanView(props: {
       const summary = deviceLiveSummary(entry);
       const mount = (sp.mount || null) as MountKind | null;
       const locSegs = entry.device.location ?? [];
+      const hBand = effectiveHeightBand(entry, p);
       if (sc === "overview") {
         let renderX = sp.x_m;
         let renderY = sp.y_m;
@@ -390,12 +418,13 @@ export function FloorPlanView(props: {
             level_id: "overview",
             x_m: renderX,
             y_m: renderY,
-            z_m: sp.z_m ?? null,
+            z_m: sp.z_m ?? (hBand === "high" ? 2.2 : hBand === "mid" ? 1.3 : hBand === "low" ? 0.4 : null),
             mount,
+            attrs: entry.device.attrs,
             location_path: locSegs.join("."),
             location_segments: locSegs,
           },
-          meta: { id, entry, summary, localX: sp.x_m, localY: sp.y_m, levelId: sp.level_id, z_m: sp.z_m ?? null },
+          meta: { id, entry, summary, localX: sp.x_m, localY: sp.y_m, levelId: sp.level_id, z_m: sp.z_m ?? null, heightBand: hBand },
         });
       } else {
         const cur = activeLevel();
@@ -410,12 +439,13 @@ export function FloorPlanView(props: {
             level_id: cur.id,
             x_m: sp.x_m,
             y_m: sp.y_m,
-            z_m: sp.z_m ?? null,
+            z_m: sp.z_m ?? (hBand === "high" ? 2.2 : hBand === "mid" ? 1.3 : hBand === "low" ? 0.4 : null),
             mount,
+            attrs: entry.device.attrs,
             location_path: locSegs.join("."),
             location_segments: locSegs,
           },
-          meta: { id, entry, summary, localX: sp.x_m, localY: sp.y_m, levelId: sp.level_id, z_m: sp.z_m ?? null },
+          meta: { id, entry, summary, localX: sp.x_m, localY: sp.y_m, levelId: sp.level_id, z_m: sp.z_m ?? null, heightBand: hBand },
         });
       }
     }
@@ -513,6 +543,11 @@ export function FloorPlanView(props: {
     }));
     const existingLoc = entry.device.location ?? [];
     const defaultZonePath = overlapping[0]?.locationPath ?? [];
+    const existingAttrs = entry.device.attrs ?? {};
+    const extraAttrs = Object.entries(existingAttrs)
+      .filter(([k]) => k !== "height")
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, value]) => ({ key, value }));
     setPlaceError("");
     setPlaceModal({
       entry,
@@ -521,6 +556,8 @@ export function FloorPlanView(props: {
       y_m: Math.round(y_m * 100) / 100,
       z_m: entry.device.spatial?.z_m != null ? String(entry.device.spatial.z_m) : "",
       mount: entry.device.spatial?.mount ?? "",
+      height: existingAttrs.height ?? "",
+      extraAttrs,
       selectedZonePath: defaultZonePath,
       customLeaf: "",
       tags: (entry.device.tags ?? []).join(", "),
@@ -637,6 +674,18 @@ export function FloorPlanView(props: {
       if (JSON.stringify(tags) !== JSON.stringify(origTags)) {
         body.tags = tags;
       }
+      // Build sparse attrs: omit blank height and blank key/value rows
+      const nextAttrs: Record<string, string> = {};
+      if (modal.height.trim()) nextAttrs.height = modal.height.trim();
+      for (const row of modal.extraAttrs) {
+        const k = row.key.trim();
+        const v = row.value.trim();
+        if (k && v) nextAttrs[k] = v;
+      }
+      const origAttrs = modal.entry.device.attrs ?? {};
+      if (JSON.stringify(nextAttrs) !== JSON.stringify(origAttrs)) {
+        body.attrs = nextAttrs;
+      }
       await props.api(
         `/devices/${encodeURIComponent(modal.entry.service_id)}/${encodeURIComponent(modal.entry.device.id)}/placement`,
         jsonBody("PATCH", body),
@@ -692,10 +741,11 @@ export function FloorPlanView(props: {
     setClassFilter("");
     setTagFilter("");
     setServiceFilter("");
+    setHeightFilter("");
     setOnlyActive(false);
   };
 
-  const hasActiveFilters = () => !!(search().trim() || classFilter() || tagFilter() || serviceFilter() || onlyActive());
+  const hasActiveFilters = () => !!(search().trim() || classFilter() || tagFilter() || serviceFilter() || heightFilter() || onlyActive());
 
   return (
     <div class="fp-page">
@@ -822,6 +872,27 @@ export function FloorPlanView(props: {
                           onClick={() => setClassFilter(classFilter() === cls ? "" : cls)}
                         >
                           {cls}
+                        </button>
+                      )}
+                    </For>
+                  </div>
+
+                  <div class="fp-pill-group" aria-label="Filter by vertical height">
+                    <button
+                      type="button"
+                      class={heightFilter() === "" ? "fp-pill active" : "fp-pill"}
+                      onClick={() => setHeightFilter("")}
+                    >
+                      Any height
+                    </button>
+                    <For each={HEIGHT_BANDS}>
+                      {band => (
+                        <button
+                          type="button"
+                          class={heightFilter() === band ? "fp-pill active" : "fp-pill"}
+                          onClick={() => setHeightFilter(heightFilter() === band ? "" : band)}
+                        >
+                          {band[0].toUpperCase() + band.slice(1)}
                         </button>
                       )}
                     </For>
@@ -995,11 +1066,27 @@ export function FloorPlanView(props: {
                           const labelText = () => {
                             if (!single()) return `${stack.items.length} devices`;
                             const name = primary().entry.device.name || primary().entry.device.id;
+                            const ht = heightTag(primary().heightBand);
                             const badge = showValues() ? primary().summary.badge : "";
-                            return badge ? `${name} · ${badge}` : name;
+                            const prefix = ht ? `[${ht}] ` : "";
+                            return badge ? `${prefix}${name} · ${badge}` : `${prefix}${name}`;
+                          };
+                          const verticalRows = () => {
+                            if (single() || stack.items.length > 4) return null;
+                            const hasVertical = stack.items.some(i => i.heightBand !== null || i.z_m !== null);
+                            if (!hasVertical) return null;
+                            return stack.items.map(i => {
+                              const tag = heightTag(i.heightBand) || (i.z_m != null ? `${i.z_m.toFixed(1)}m` : "•");
+                              const val = showValues() && i.summary.badge ? i.summary.badge : (i.entry.device.name || i.entry.device.id).slice(0, 12);
+                              return `${tag} · ${val}`;
+                            });
                           };
                           const pillFont = () => (scope() === "overview" ? 0.34 : 0.25);
-                          const pillW = () => Math.max(1.2, labelText().length * pillFont() * 0.58 + 0.45);
+                          const pillW = () => {
+                            const rows = verticalRows();
+                            const maxLen = rows ? Math.max(...rows.map(s => s.length)) : labelText().length;
+                            return Math.max(1.2, maxLen * pillFont() * 0.58 + 0.45);
+                          };
                           const pillH = () => pillFont() * 1.65;
                           const pillY = () => r() + 0.12;
                           return (
@@ -1056,29 +1143,68 @@ export function FloorPlanView(props: {
                                 </text>
                               </Show>
                               <Show when={showValues() || isSelected() || scope() !== "overview"}>
-                                <g pointer-events="none">
-                                  <rect
-                                    x={-pillW() / 2}
-                                    y={pillY()}
-                                    width={pillW()}
-                                    height={pillH()}
-                                    rx={pillH() / 2}
-                                    fill="#ffffff"
-                                    fill-opacity="0.94"
-                                    stroke={isSelected() ? "#151621" : "#cbd5e1"}
-                                    stroke-width={0.04}
-                                  />
-                                  <text
-                                    x={0}
-                                    y={pillY() + pillH() * 0.71}
-                                    text-anchor="middle"
-                                    font-size={String(pillFont())}
-                                    font-weight="600"
-                                    fill="#1e293b"
-                                  >
-                                    {labelText()}
-                                  </text>
-                                </g>
+                                <Show
+                                  when={verticalRows()}
+                                  fallback={
+                                    <g pointer-events="none">
+                                      <rect
+                                        x={-pillW() / 2}
+                                        y={pillY()}
+                                        width={pillW()}
+                                        height={pillH()}
+                                        rx={pillH() / 2}
+                                        fill="#ffffff"
+                                        fill-opacity="0.94"
+                                        stroke={isSelected() ? "#151621" : "#cbd5e1"}
+                                        stroke-width={0.04}
+                                      />
+                                      <text
+                                        x={0}
+                                        y={pillY() + pillH() * 0.71}
+                                        text-anchor="middle"
+                                        font-size={String(pillFont())}
+                                        font-weight="600"
+                                        fill="#1e293b"
+                                      >
+                                        {labelText()}
+                                      </text>
+                                    </g>
+                                  }
+                                >
+                                  {rows => {
+                                    const rowH = () => pillFont() * 1.38;
+                                    const boxH = () => rows().length * rowH() + pillFont() * 0.45;
+                                    return (
+                                      <g pointer-events="none">
+                                        <rect
+                                          x={-pillW() / 2}
+                                          y={pillY()}
+                                          width={pillW()}
+                                          height={boxH()}
+                                          rx={pillFont() * 0.55}
+                                          fill="#ffffff"
+                                          fill-opacity="0.96"
+                                          stroke={isSelected() ? "#151621" : "#cbd5e1"}
+                                          stroke-width={0.045}
+                                        />
+                                        <For each={rows()}>
+                                          {(line, idx) => (
+                                            <text
+                                              x={0}
+                                              y={pillY() + pillFont() * 0.28 + (idx() + 0.74) * rowH()}
+                                              text-anchor="middle"
+                                              font-size={String(pillFont() * 0.94)}
+                                              font-weight="600"
+                                              fill="#1e293b"
+                                            >
+                                              {line}
+                                            </text>
+                                          )}
+                                        </For>
+                                      </g>
+                                    );
+                                  }}
+                                </Show>
                               </Show>
                             </g>
                           );
@@ -1132,7 +1258,7 @@ export function FloorPlanView(props: {
                               const drift = () => driftZoneFor(item.entry);
                               return (
                                 <div class="fp-popover-item">
-                                  <Show when={item.z_m != null || item.entry.device.spatial?.mount}>
+                                  <Show when={item.z_m != null || item.entry.device.spatial?.mount || Object.keys(item.entry.device.attrs ?? {}).length > 0}>
                                     <div class="fp-elev-row">
                                       <Show when={item.z_m != null}>
                                         <span class="badge">z = {item.z_m!.toFixed(2)}m</span>
@@ -1140,6 +1266,9 @@ export function FloorPlanView(props: {
                                       <Show when={item.entry.device.spatial?.mount}>
                                         <span class="badge">{item.entry.device.spatial!.mount}</span>
                                       </Show>
+                                      <For each={Object.entries(item.entry.device.attrs ?? {}).sort(([a], [b]) => a.localeCompare(b))}>
+                                        {([k, v]) => <span class="badge state">{k}: {v}</span>}
+                                      </For>
                                     </div>
                                   </Show>
                                   <DeviceCard entry={item.entry} actions={props.actions} />
@@ -1359,6 +1488,100 @@ export function FloorPlanView(props: {
                     </For>
                   </select>
                 </label>
+              </div>
+
+              <div class="field">
+                <span>Vertical band (optional — omitted if blank)</span>
+                <div class="fp-pill-group">
+                  <button
+                    type="button"
+                    class={modal().height === "" ? "fp-pill active" : "fp-pill"}
+                    onClick={() => setPlaceModal({ ...modal(), height: "" })}
+                  >
+                    None
+                  </button>
+                  <For each={HEIGHT_BANDS}>
+                    {b => (
+                      <button
+                        type="button"
+                        class={modal().height === b ? "fp-pill active" : "fp-pill"}
+                        onClick={() => setPlaceModal({ ...modal(), height: b })}
+                      >
+                        {b[0].toUpperCase() + b.slice(1)}
+                      </button>
+                    )}
+                  </For>
+                  <Show when={modal().z_m.trim() !== ""}>
+                    <button
+                      type="button"
+                      class="quiet"
+                      onClick={() => {
+                        const lvl = plan() ? getLevel(plan()!, modal().levelId) : undefined;
+                        const band = deriveHeightBand(Number(modal().z_m), lvl?.ceiling_height_m);
+                        if (band) setPlaceModal({ ...modal(), height: band });
+                      }}
+                    >
+                      Auto from z
+                    </button>
+                  </Show>
+                </div>
+              </div>
+
+              <div class="fp-attrs-editor">
+                <div class="fp-popover-head">
+                  <span>Placement attributes (optional)</span>
+                  <button
+                    type="button"
+                    class="quiet"
+                    onClick={() =>
+                      setPlaceModal({
+                        ...modal(),
+                        extraAttrs: [...modal().extraAttrs, { key: "", value: "" }],
+                      })
+                    }
+                  >
+                    + Add attribute
+                  </button>
+                </div>
+                <For each={modal().extraAttrs}>
+                  {(row, idx) => (
+                    <div class="fp-attr-row">
+                      <input
+                        placeholder="key (e.g. facing)"
+                        value={row.key}
+                        onInput={e => {
+                          const next = modal().extraAttrs.map((r, i) =>
+                            i === idx() ? { ...r, key: e.currentTarget.value } : r,
+                          );
+                          setPlaceModal({ ...modal(), extraAttrs: next });
+                        }}
+                      />
+                      <input
+                        placeholder="value (e.g. south)"
+                        value={row.value}
+                        onInput={e => {
+                          const next = modal().extraAttrs.map((r, i) =>
+                            i === idx() ? { ...r, value: e.currentTarget.value } : r,
+                          );
+                          setPlaceModal({ ...modal(), extraAttrs: next });
+                        }}
+                      />
+                      <button
+                        type="button"
+                        class="quiet"
+                        aria-label="Remove attribute"
+                        onClick={() =>
+                          setPlaceModal({
+                            ...modal(),
+                            extraAttrs: modal().extraAttrs.filter((_, i) => i !== idx()),
+                          })
+                        }
+                      >
+                        ×
+                      </button>
+                    </div>
+                  )}
+                </For>
               </div>
 
               <label class="field">

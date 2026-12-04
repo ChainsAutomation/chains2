@@ -336,6 +336,12 @@ fieldset { border: 0; padding: 0; margin: 1rem 0 0; display: grid; gap: .9rem; m
 }
 .fp-modal { width: min(29rem, 100%); max-height: 90dvh; overflow-y: auto; padding: 1.1rem; display: grid; gap: .8rem; }
 .fp-modal-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .65rem; }
+.fp-attrs-editor { display: grid; gap: .45rem; font-size: .9rem; font-weight: 650; color: #333d51; }
+.fp-attr-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: .4rem; align-items: center; }
+.fp-attr-row input {
+  width: 100%; min-width: 0; color: var(--ink); border: 1px solid #ccd5e4; border-radius: .48rem;
+  padding: .42rem .58rem; background: #fcfdff; font-weight: 450; font-size: .88rem;
+}
 .fp-zone-choices { border: 1px solid var(--line); border-radius: .55rem; padding: .6rem .75rem; display: grid; gap: .45rem; margin: 0; }
 .fp-zone-choices legend { font-size: .82rem; font-weight: 700; color: var(--muted); padding: 0 .25rem; }
 .fp-zone-radio { display: flex; align-items: flex-start; gap: .45rem; font-size: .88rem; cursor: pointer; }

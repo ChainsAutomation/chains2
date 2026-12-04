@@ -13,6 +13,7 @@ type PlacementOverride struct {
 	Tags         *[]string                `json:"tags,omitempty"`
 	Spatial      *chains.SpatialPlacement `json:"spatial,omitempty"`
 	ClearSpatial bool                     `json:"clear_spatial,omitempty"`
+	Attrs        *map[string]string       `json:"attrs,omitempty"`
 }
 
 type placementWrite struct {
@@ -44,6 +45,9 @@ func (a *Authority) effective(s chains.Service) chains.Service {
 			device.Spatial = nil
 		} else if p.Spatial != nil {
 			device.Spatial = p.Spatial.Clone()
+		}
+		if p.Attrs != nil {
+			device.Attrs = chains.CloneAttrs(*p.Attrs)
 		}
 	}
 	return s

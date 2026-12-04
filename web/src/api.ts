@@ -35,7 +35,7 @@ export interface SitePlanResponse {
   stale?: boolean;
   error?: string;
 }
-export interface Device { id: string; name: string; classes: string[]; location?: string[]; tags?: string[]; spatial?: SpatialPlacement | null; description?: string; attributes?: Record<string, Attribute>; actions?: string[] }
+export interface Device { id: string; name: string; classes: string[]; location?: string[]; tags?: string[]; spatial?: SpatialPlacement | null; attrs?: Record<string, string>; description?: string; attributes?: Record<string, Attribute>; actions?: string[] }
 export type Reading = { value: Json; observed_at: string; changed_at: string; revision: number };
 export type DeviceEntry = { service_id: string; service_name: string; service_type: string; device: Device; state: Record<string, Reading> };
 export type DeviceList = { revision: number; devices: DeviceEntry[] };

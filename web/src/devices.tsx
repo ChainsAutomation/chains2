@@ -144,6 +144,13 @@ export function DevicesView(props: { entries?: DeviceEntry[]; operator: boolean;
                 <For each={groups().get(group)?.devices ?? []}>{id => {
                   const entry = () => byID().get(id)!;
                   return <DeviceCard entry={entry()} actions={props.actions} edit={props.operator ? () => edit(entry()) : undefined}>
+                    <Show when={Object.keys(entry().device.attrs ?? {}).length > 0}>
+                      <div class="device-tags">
+                        <For each={Object.entries(entry().device.attrs ?? {}).sort(([a], [b]) => a.localeCompare(b))}>
+                          {([k, v]) => <span class="badge state">{k}: {v}</span>}
+                        </For>
+                      </div>
+                    </Show>
                     <Show when={props.navigate && entry().device.spatial}>
                       <button type="button" class="quiet" onClick={() => props.navigate?.("floorplan", { device: id })}>
                         Show on floor plan
