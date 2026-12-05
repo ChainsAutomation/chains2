@@ -466,7 +466,7 @@ export function createBlankSitePlan(name = 'My Property'): SitePlan {
     ],
     levels: [
       { id: 'lvl:site', building_id: null, name: 'Outside & Garden', ordinal: 0, elevation_m: 0, ceiling_height_m: null, path_prefix: [] },
-      { id: 'lvl:house-0', building_id: 'bld:house', name: '1st Floor', ordinal: 0, elevation_m: 0, ceiling_height_m: 2.4, path_prefix: ['House_1st'] },
+      { id: 'lvl:house-0', building_id: 'bld:house', name: '1st Floor', ordinal: 0, elevation_m: 0, ceiling_height_m: 2.4, path_prefix: ['House', '1st'] },
     ],
     walls: [
       { id: 'w-h0-n', level_id: 'lvl:house-0', a: [0, 0], b: [10, 0], thickness_m: 0.24, kind: 'exterior', openings: [] },
@@ -506,8 +506,8 @@ export function createSampleSitePlan(): SitePlan {
     ],
     levels: [
       { id: 'lvl:site', building_id: null, name: 'Outside & Garden', ordinal: 0, elevation_m: 0, ceiling_height_m: null, path_prefix: [] },
-      { id: 'lvl:house-0', building_id: 'bld:house', name: '1st Floor', ordinal: 0, elevation_m: 0, ceiling_height_m: 2.4, path_prefix: ['House_ground'] },
-      { id: 'lvl:house-1', building_id: 'bld:house', name: '2nd Floor', ordinal: 1, elevation_m: 2.7, ceiling_height_m: 2.4, path_prefix: ['House_2nd'] },
+      { id: 'lvl:house-0', building_id: 'bld:house', name: '1st Floor', ordinal: 0, elevation_m: 0, ceiling_height_m: 2.4, path_prefix: ['House', '1st'] },
+      { id: 'lvl:house-1', building_id: 'bld:house', name: '2nd Floor', ordinal: 1, elevation_m: 2.7, ceiling_height_m: 2.4, path_prefix: ['House', '2nd'] },
       { id: 'lvl:garage-0', building_id: 'bld:garage', name: 'Garage — 1st Floor', ordinal: 0, elevation_m: 0, ceiling_height_m: 2.6, path_prefix: ['Garage'] },
     ],
     walls: [

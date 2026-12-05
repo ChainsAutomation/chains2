@@ -27,28 +27,28 @@ describe('siteplan schema & validation', () => {
     const plan = createSampleSitePlan();
     assert.deepEqual(validateSitePlan(plan), []);
     const paths = resolveZonePaths(plan);
-    assert.equal(paths.get('z-h1-table')?.dotted, 'House_2nd.bedroom.table');
-    assert.equal(paths.get('z-h0-rack')?.dotted, 'House_ground.tech_room.rack');
+    assert.equal(paths.get('z-h1-table')?.dotted, 'House.2nd.bedroom.table');
+    assert.equal(paths.get('z-h0-rack')?.dotted, 'House.1st.tech_room.rack');
     assert.equal(paths.get('z-garden')?.dotted, 'Garden');
     assert.equal(paths.get('z-patio')?.dotted, 'Garden.patio');
   });
 
   it('rejects duplicate sibling zone paths on the same level while allowing same slug on different levels', () => {
     const plan = createSampleSitePlan();
-    // Adding bedroom on Ground Floor is distinct from House_2nd.bedroom -> valid!
+    // Adding bedroom on 1st Floor is distinct from House.2nd.bedroom -> valid!
     plan.zones.push({
       id: 'z-h0-bed', level_id: 'lvl:house-0', parent_id: null, slug: 'bedroom', name: 'Guest Bedroom',
       kind: 'bedroom', polygon: [[0, 0], [2, 0], [2, 2], [0, 2]],
     });
     assert.deepEqual(validateSitePlan(plan), []);
 
-    // Duplicate House_ground.bedroom -> rejected!
+    // Duplicate House.1st.bedroom -> rejected!
     plan.zones.push({
       id: 'z-h0-bed-dup', level_id: 'lvl:house-0', parent_id: null, slug: 'bedroom', name: 'Duplicate Bedroom',
       kind: 'bedroom', polygon: [[2, 0], [4, 0], [4, 2], [2, 2]],
     });
     const errors = validateSitePlan(plan);
-    assert.ok(errors.some(e => e.includes('House_ground.bedroom')));
+    assert.ok(errors.some(e => e.includes('House.1st.bedroom')));
   });
 
   it('formats Norwegian floor labels starting at 1st floor for ground level', () => {
@@ -125,23 +125,23 @@ describe('siteplan geometry, overlapping zones & stack clustering', () => {
   it('detects all overlapping zones at a point ordered most-specific first', () => {
     const plan = createSampleSitePlan();
     // (1.0, 0.6) on House Ground Floor is inside:
-    // 1. House_ground.livingroom.media_bench (depth 3)
-    // 2. House_ground.open_living (depth 2, smaller area than livingroom)
-    // 3. House_ground.livingroom (depth 2)
+    // 1. House.1st.livingroom.media_bench (depth 4)
+    // 2. House.1st.open_living (depth 3, smaller area than livingroom)
+    // 3. House.1st.livingroom (depth 3)
     const candidates = resolveOverlappingZones(plan, 'lvl:house-0', 1.0, 0.6);
     assert.equal(candidates.length, 3);
-    assert.equal(candidates[0].dotted, 'House_ground.livingroom.media_bench');
+    assert.equal(candidates[0].dotted, 'House.1st.livingroom.media_bench');
     assert.deepEqual(
       candidates.map(c => c.dotted).sort(),
-      ['House_ground.livingroom', 'House_ground.livingroom.media_bench', 'House_ground.open_living'],
+      ['House.1st.livingroom', 'House.1st.livingroom.media_bench', 'House.1st.open_living'],
     );
   });
 
   it('clusters co-located devices on shelves/racks sorted top-to-bottom by z_m', () => {
     const items: PlacedItem[] = [
-      { id: 'd1', label: 'Bottom Switch', kind: 'device', role: 'switch', status: 'up', level_id: 'lvl:house-0', x_m: 10.4, y_m: 5.0, z_m: 0.4, mount: 'rack', location_path: 'House_ground.tech_room.rack.u1', location_segments: ['House_ground', 'tech_room', 'rack', 'u1'] },
-      { id: 'd2', label: 'Top Router', kind: 'device', role: 'router', status: 'up', level_id: 'lvl:house-0', x_m: 10.45, y_m: 5.05, z_m: 1.8, mount: 'rack', location_path: 'House_ground.tech_room.rack.u8', location_segments: ['House_ground', 'tech_room', 'rack', 'u8'] },
-      { id: 'd3', label: 'Living AP', kind: 'device', role: 'ap', status: 'up', level_id: 'lvl:house-0', x_m: 2.0, y_m: 4.0, z_m: 2.3, mount: 'ceiling', location_path: 'House_ground.livingroom', location_segments: ['House_ground', 'livingroom'] },
+      { id: 'd1', label: 'Bottom Switch', kind: 'device', role: 'switch', status: 'up', level_id: 'lvl:house-0', x_m: 10.4, y_m: 5.0, z_m: 0.4, mount: 'rack', location_path: 'House.1st.tech_room.rack.u1', location_segments: ['House', '1st', 'tech_room', 'rack', 'u1'] },
+      { id: 'd2', label: 'Top Router', kind: 'device', role: 'router', status: 'up', level_id: 'lvl:house-0', x_m: 10.45, y_m: 5.05, z_m: 1.8, mount: 'rack', location_path: 'House.1st.tech_room.rack.u8', location_segments: ['House', '1st', 'tech_room', 'rack', 'u8'] },
+      { id: 'd3', label: 'Living AP', kind: 'device', role: 'ap', status: 'up', level_id: 'lvl:house-0', x_m: 2.0, y_m: 4.0, z_m: 2.3, mount: 'ceiling', location_path: 'House.1st.livingroom', location_segments: ['House', '1st', 'livingroom'] },
     ];
     const clusters = clusterPlacedItems(items, 0.35);
     assert.equal(clusters.length, 2);
@@ -150,7 +150,7 @@ describe('siteplan geometry, overlapping zones & stack clustering', () => {
     assert.deepEqual(rackCluster.items.map(i => i.id), ['d2', 'd1']);
 
     const tree = buildLocationTree(createSampleSitePlan(), items);
-    assert.ok(tree.some(n => n.segment === 'House_ground'));
+    assert.ok(tree.some(n => n.segment === 'House'));
   });
 });
 
