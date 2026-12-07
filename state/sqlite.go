@@ -40,6 +40,7 @@ func openDB(path string) (*database, error) {
 	}
 	err := d.exec(`PRAGMA journal_mode=WAL;
  PRAGMA synchronous=NORMAL;
+ PRAGMA temp_store=MEMORY;
  PRAGMA busy_timeout=5000;
  CREATE TABLE IF NOT EXISTS entries (kind TEXT NOT NULL, owner TEXT NOT NULL, name TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(kind,owner,name));
  CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY, received INTEGER NOT NULL DEFAULT (unixepoch()));
