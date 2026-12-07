@@ -407,7 +407,7 @@ class BLE(ReaderService):
                 self.publish_input(self.event_departed, act.event_data)
             elif act.kind == "beacon_state":
                 try:
-                    self.set_state(act.device_id, act.values)
+                    self.set_state(act.device_id, **act.values)
                 except (OSError, ValueError, RuntimeError) as exc:
                     if not self.stopping:
                         log.warning("BLE beacon state update failed (%s)", type(exc).__name__)
@@ -451,7 +451,7 @@ class BLE(ReaderService):
             await scanner.start()
             try:
                 try:
-                    self.set_state("system", {"scanning": True, "scanner": self._scanner_name, "adapter": self.settings.adapter})
+                    self.set_state("system", scanning=True, scanner=self._scanner_name, adapter=self.settings.adapter)
                 except (OSError, ValueError, RuntimeError):
                     pass
                 while not self.stopping and not self._source_stop.is_set():
@@ -463,7 +463,7 @@ class BLE(ReaderService):
                 await scanner.stop()
                 if not self.stopping:
                     try:
-                        self.set_state("system", {"scanning": False})
+                        self.set_state("system", scanning=False)
                     except (OSError, ValueError, RuntimeError):
                         pass
 
