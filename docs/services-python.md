@@ -129,3 +129,53 @@ Action("notify", device=notifications, title="Calendar reminder", message="An ev
 ```
 
 The outcome contains the ntfy message ID, topic alias, and Unix timestamp in seconds. It confirms ntfy accepted the message. The publisher makes one HTTP attempt per action. A lost response can leave delivery uncertain. For legacy Pushover rules, move the destination to a configured topic, map the link to `click`, and choose an ntfy priority from 1 to 5.
+
+## Bluetooth / BLE scanner
+
+Install the BLE extra on standalone Linux hosts with `uv sync --project python --locked --extra ble`. The bundled `chains-automation-python` container image also includes the `ble` extra so it can run on Kubernetes nodes with BlueZ D-Bus mounted (`/run/dbus:/run/dbus`).
+
+The scanner listens passively (no pairing required) for:
+
+- **Presence beacons** matched by MAC address or `ibeacon:<uuid>:<major>:<minor>`
+- **Passive BLE sensors** broadcasting unencrypted **BTHome v2** (UUID `0xFCD2`, e.g. Shelly BLU, ATC/pvvx firmware) or **Xiaomi MiBeacon** (UUID `0xFE95`, e.g. LYWSD03MMC)
+
+```toml
+# ble-living-room.toml
+[service]
+service_id = "ble-living-room"
+name = "BLE Scanner (Living Room)"
+uri = "mqtt://localhost:1883"
+
+[settings]
+adapter = "hci0"
+scanner_name = "living-room"
+away_grace = 60
+rssi_interval = 10
+reconnect_interval = 5
+discover_sensors = true
+location = ["House", "Living Room"]
+
+[settings.beacons]
+keys_chris = "aa:bb:cc:dd:ee:01"
+bag_tag = "ibeacon:550e8400-e29b-41d4-a716-446655440000:1:2"
+
+[settings.beacon_names]
+keys_chris = "Chris's Keys"
+
+[settings.sensors]
+bath_climate = "a4:c1:38:11:22:33"
+
+[settings.sensor_names]
+bath_climate = "Bathroom Sensor"
+```
+
+Run `chains-service ble -f ble-living-room.toml`. For multi-room presence, run one instance per Bluetooth host/adapter with a distinct `service_id`, `scanner_name`, and `location`.
+
+- **Beacons** register with class `presence` (`present`, `rssi`, `scanner`, `last_seen`) and emit `ble.arrived` immediately on sighting and `ble.departed` after `away_grace` seconds without an advertisement.
+- **Sensors** emit `ble.reading` (updating `temperature`, `humidity`, `battery`, `illuminance`, `pressure`, `voltage`, `motion`, `contact`, `presence`, `rssi`, `scanner`, `protocol`, `last_seen`) and `ble.button` (`press`, `double_press`, `triple_press`, `long_press`, `hold_press`) with packet-ID deduplication so repeated advertisements do not double-fire button rules.
+- **System device (`system`)** reports `scanning`, `scanner`, and `adapter`.
+
+```text
+btn = Event(type="ble.button", action="press")
+Action("set_power", service_id="z2m", device_id="hallway_light", value=true)
+```

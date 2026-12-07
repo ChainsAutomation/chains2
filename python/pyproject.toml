@@ -15,6 +15,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+ble = ["bleak>=0.22,<2"]
 rflink = ["pyserial>=3.5,<4"]
 radicale = ["icalendar>=6,<8", "recurring-ical-events>=3,<4", "vobject>=0.9.9,<1", "defusedxml>=0.7,<1"]
 

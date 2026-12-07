@@ -5,9 +5,9 @@ COPY --from=uv /uv /usr/local/bin/uv
 WORKDIR /src
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv UV_LINK_MODE=copy
 COPY python/pyproject.toml python/uv.lock ./
-RUN uv sync --locked --no-dev --no-install-project --extra rflink --extra radicale
+RUN uv sync --locked --no-dev --no-install-project --extra ble --extra rflink --extra radicale
 COPY python/src ./src
-RUN uv sync --locked --no-dev --no-editable --extra rflink --extra radicale
+RUN uv sync --locked --no-dev --no-editable --extra ble --extra rflink --extra radicale
 
 FROM python:3.13-slim-bookworm
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata \

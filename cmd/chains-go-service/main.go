@@ -14,6 +14,7 @@ import (
 	"chains-automation/sdk"
 	"chains-automation/services/keyboard"
 	"chains-automation/services/onkyo"
+	"chains-automation/services/unifi"
 )
 
 var registry = map[string]func(context.Context, []string) error{
@@ -32,6 +33,14 @@ var registry = map[string]func(context.Context, []string) error{
 			return err
 		}
 		return sdk.RunService(ctx, config, keyboard.Definition(settings))
+	},
+	"unifi": func(ctx context.Context, args []string) error {
+		settings := unifi.DefaultSettings()
+		config, err := sdk.LoadConfig("unifi", args, &settings)
+		if err != nil {
+			return err
+		}
+		return sdk.RunService(ctx, config, unifi.Definition(settings))
 	},
 }
 

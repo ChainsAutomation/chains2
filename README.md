@@ -114,8 +114,8 @@ For Redis Streams, add `-bus redis://localhost:6379` to the engine, fan, and sen
 flowchart LR
     subgraph Integrations
         Z2M["Zigbee2MQTT Bridge"]
-        Py["Python Services<br/>Frigate · RFLink · Tibber<br/>Radicale · ntfy"]
-        GoSvc["Go Services<br/>Onkyo · Keyboard · Custom"]
+        Py["Python Services<br/>Frigate · BLE · RFLink<br/>Tibber · Radicale · ntfy"]
+        GoSvc["Go Services<br/>UniFi · Onkyo · Keyboard · Custom"]
         HTTP["HTTP Ingress"]
     end
 
@@ -152,9 +152,10 @@ flowchart LR
 | Integration / SDK | Highlights | Guide |
 | --- | --- | --- |
 | **Zigbee2MQTT** | Co-hosted bridge on the authority with auto-discovery, retained state seeding, button actions, power, percentage `dimlevel`, and `motion` occupancy. | [Zigbee2MQTT guide](docs/zigbee2mqtt.md) |
+| **UniFi Network** | Real-time Wi-Fi/LAN presence, AP roaming, and household occupancy for self-hosted UniFi and UniFi OS controllers. | [UniFi guide](docs/unifi.md) |
 | **Onkyo Receivers** | Local eISCP control for multi-zone power, volume, mute, and input selection. | [Onkyo guide](docs/onkyo.md) |
-| **Bundled Python Services** | RFLink (433 MHz), Frigate (camera AI), Tibber Pulse (energy), Radicale (CalDAV), and ntfy (push notifications). | [Python services](docs/services-python.md) · [Radicale](docs/radicale.md) |
-| **Bundled Go Services** | Managed Go runtime and USB `evdev` keyboard service. | [Go SDK guide](docs/sdk-go.md) |
+| **Bundled Python Services** | BLE (beacons, BTHome v2 & Xiaomi MiBeacon sensors), RFLink (433 MHz), Frigate (camera AI), Tibber Pulse (energy), Radicale (CalDAV), and ntfy (push notifications). | [Python services](docs/services-python.md) · [Radicale](docs/radicale.md) |
+| **Bundled Go Services** | Managed Go runtime with UniFi Network, Onkyo, and USB `evdev` keyboard services. | [Go SDK guide](docs/sdk-go.md) |
 | **Build your own** | Write custom integrations in Go (`sdk`) or Python (`chains-service MODULE:CLASS`) with automatic JSON Schema validation, heartbeats, and state sync. | [Go SDK](docs/sdk-go.md) · [Python SDK](docs/sdk-python.md) |
 
 ---
