@@ -64,7 +64,7 @@ Run `chains-go-service unifi --help` to see all generated CLI flags and `CHAINS_
 
 ### Tracked client devices (`<client_id>`)
 
-Each entry in `[settings.clients]` is registered as a device with class `presence`:
+Each entry in `[settings.clients]` is registered as a device:
 
 | Attribute | Type | Description |
 | --- | --- | --- |

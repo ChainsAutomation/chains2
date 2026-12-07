@@ -114,7 +114,7 @@ func clientDevice(c TrackedClient) chains.Device {
 		ID:        c.ID,
 		Name:      c.Name,
 		Placement: chains.Placement{Tags: c.Tags},
-		Classes:   []string{"presence"},
+		Classes:   []string{},
 		Attributes: map[string]chains.Attribute{
 			"present":   {Schema: json.RawMessage(chains.PowerSchema), Label: "Present"},
 			"ap":        {Schema: json.RawMessage(stringSchema), Label: "Access point"},
@@ -169,7 +169,7 @@ func Definition(settings Settings) sdk.Definition {
 		chains.Device{
 			ID:      "household",
 			Name:    "Household presence",
-			Classes: []string{"presence"},
+			Classes: []string{},
 			Attributes: map[string]chains.Attribute{
 				"occupied":        {Schema: json.RawMessage(chains.PowerSchema), Label: "Occupied"},
 				"present_count":   {Schema: json.RawMessage(integerSchema), Label: "Present count"},

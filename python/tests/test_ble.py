@@ -176,7 +176,7 @@ def test_ble_service_describe_and_validation():
     svc.onInit()
     devices = {d["id"]: d for d in svc.describe_devices()}
     assert set(devices) == {"system", "keys", "climate"}
-    assert devices["keys"]["classes"] == ["presence"]
+    assert devices["keys"]["classes"] == []
     assert devices["keys"]["location"] == ["House", "Office"]
 
     with pytest.raises(ValueError, match="overlap"):

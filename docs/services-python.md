@@ -171,7 +171,7 @@ bath_climate = "Bathroom Sensor"
 
 Run `chains-service ble -f ble-living-room.toml`. For multi-room presence, run one instance per Bluetooth host/adapter with a distinct `service_id`, `scanner_name`, and `location`.
 
-- **Beacons** register with class `presence` (`present`, `rssi`, `scanner`, `last_seen`) and emit `ble.arrived` immediately on sighting and `ble.departed` after `away_grace` seconds without an advertisement.
+- **Beacons** register with attributes `present`, `rssi`, `scanner`, `last_seen` and emit `ble.arrived` immediately on sighting and `ble.departed` after `away_grace` seconds without an advertisement.
 - **Sensors** emit `ble.reading` (updating `temperature`, `humidity`, `battery`, `illuminance`, `pressure`, `voltage`, `motion`, `contact`, `presence`, `rssi`, `scanner`, `protocol`, `last_seen`) and `ble.button` (`press`, `double_press`, `triple_press`, `long_press`, `hold_press`) with packet-ID deduplication so repeated advertisements do not double-fire button rules.
 - **System device (`system`)** reports `scanning`, `scanner`, and `adapter`.
 

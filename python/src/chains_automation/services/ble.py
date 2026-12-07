@@ -355,7 +355,7 @@ class BLE(ReaderService):
         desc: dict[str, Any] = {
             "id": device_id,
             "name": name,
-            "classes": ["presence"],
+            "classes": [],
             "attributes": BEACON_ATTRIBUTE_SCHEMAS,
         }
         if self.settings.location:
