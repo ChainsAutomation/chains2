@@ -7,6 +7,20 @@
 import type { Building, Fixture, Level, Opening, PlacedItem, Point2D, SitePlan, Wall, Zone, ZoneKind } from './schema.ts';
 import { effectiveLevelFootprint, floorLabel } from './schema.ts';
 import { buildingBounds, clusterPlacedItems, distanceM, formatLengthM, localToSite, polygonAreaM2, polygonCentroid } from './geometry.ts';
+import {
+  collectZoneTints,
+  renderLevelHeatmapSvg,
+  renderLevelPointEffectsSvg,
+  renderLevelRadiusSvg,
+  renderLevelZoneBadgesSvg,
+  renderLinksOverlaySvg,
+  type HeatmapOverlay,
+  type LinkOverlay,
+  type PointEffectOverlay,
+  type RadiusOverlay,
+  type SitePlanOverlay,
+  type ZoneBadgeOverlay,
+} from './overlays.ts';
 
 export type ZoneStyle = { fill: string; stroke: string; label: string; dash?: string };
 
@@ -161,6 +175,9 @@ export function renderArchitecturalDefs(prefix = 'sp'): string {
     <filter id="${prefix}-pin-shadow" x="-30%" y="-30%" width="160%" height="160%">
       <feDropShadow dx="0" dy="0.06" stdDeviation="0.07" flood-color="#14282f" flood-opacity="0.26" />
     </filter>
+    <filter id="${prefix}-heat-blur" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="0.58" />
+    </filter>
   `;
 }
 
@@ -260,38 +277,57 @@ function renderFixtureSvg(fix: Fixture, ghost: boolean): string {
   return `<g${transform}><rect x="${fix.x_m.toFixed(3)}" y="${fix.y_m.toFixed(3)}" width="${fix.width_m.toFixed(3)}" height="${fix.height_m.toFixed(3)}" rx="0.07" fill="${fill}" stroke="${stroke}" stroke-width="0.045" />${techLines}${label}</g>`;
 }
 
-function renderZoneSvg(zone: Zone, highlightedZoneId: string | null, ghost: boolean, tintFill?: string | null): string {
+function safeDomId(raw: string): string {
+  return raw.replace(/[^A-Za-z0-9_-]/g, '_');
+}
+
+function renderZonePolygonSvg(
+  zone: Zone,
+  highlightedZoneId: string | null,
+  ghost: boolean,
+  tint?: { fill: string; opacity?: number; stroke?: string } | null,
+): string {
   const st = ZONE_STYLES[zone.kind] ?? ZONE_STYLES.custom;
   const isNested = Boolean(zone.parent_id);
   const isOverlay = !isNested && (zone.kind === 'custom' || zone.kind === 'outdoor');
   const isHi = !ghost && highlightedZoneId === zone.id;
+  const fill = tint?.fill || zone.color || st.fill;
+  const opacity = tint?.opacity != null
+    ? tint.opacity.toFixed(2)
+    : (isOverlay ? '0.18' : isNested ? '0.52' : '0.92');
+  const stroke = isHi ? '#20635c' : (tint?.stroke || st.stroke);
+  const sw = isHi ? '0.11' : (isOverlay ? '0.065' : isNested ? '0.048' : '0.038');
+  const dash = (isNested || isOverlay || st.dash) ? ` stroke-dasharray="${st.dash ?? '0.14 0.09'}"` : '';
+  return `<g class="fp-zone-g" data-zone-id="${escapeXml(zone.id)}"><polygon points="${polygonPointsAttr(zone.polygon)}" fill="${fill}" fill-opacity="${opacity}" stroke="${stroke}" stroke-width="${sw}"${dash} /></g>`;
+}
+
+function renderZoneLabelSvg(
+  zone: Zone,
+  ghost: boolean,
+  tint?: { fill: string; opacity?: number; stroke?: string } | null,
+): string {
+  if (ghost) return '';
+  const st = ZONE_STYLES[zone.kind] ?? ZONE_STYLES.custom;
+  const isNested = Boolean(zone.parent_id);
+  const isOverlay = !isNested && (zone.kind === 'custom' || zone.kind === 'outdoor');
   const [cx, cy] = polygonCentroid(zone.polygon);
   const area = polygonAreaM2(zone.polygon);
   const minY = Math.min(...zone.polygon.map(p => p[1]));
   const maxY = Math.max(...zone.polygon.map(p => p[1]));
   const minX = Math.min(...zone.polygon.map(p => p[0]));
-  const fill = tintFill || zone.color || st.fill;
-  const opacity = isOverlay ? '0.18' : isNested ? '0.52' : '0.92';
-  const stroke = isHi ? '#20635c' : st.stroke;
-  const sw = isHi ? '0.11' : (isOverlay ? '0.065' : isNested ? '0.048' : '0.038');
-  const dash = (isNested || isOverlay || st.dash) ? ` stroke-dasharray="${st.dash ?? '0.14 0.09'}"` : '';
-
-  const parts: string[] = [
-    `<polygon points="${polygonPointsAttr(zone.polygon)}" fill="${fill}" fill-opacity="${opacity}" stroke="${stroke}" stroke-width="${sw}"${dash} />`,
-  ];
-  if (!ghost) {
-    if (isOverlay) {
-      parts.push(`<text x="${(minX + 0.35).toFixed(3)}" y="${(minY + 0.42).toFixed(3)}" text-anchor="start" dominant-baseline="middle" font-size="0.25" font-weight="700" letter-spacing="0.01" fill="${st.label}" paint-order="stroke" stroke="#ffffff" stroke-width="0.1" stroke-linejoin="round" pointer-events="none">${escapeXml(zone.name)} · ${area.toFixed(0)} m²</text>`);
-    } else {
-      const labelY = isNested ? (maxY - minY < 1.2 ? minY - 0.18 : minY + 0.24) : (area >= 3 ? cy - 0.14 : cy);
-      const fs = isNested ? '0.22' : (area >= 8 ? '0.35' : '0.28');
-      parts.push(`<text x="${cx.toFixed(3)}" y="${labelY.toFixed(3)}" text-anchor="middle" dominant-baseline="middle" font-size="${fs}" font-weight="600" letter-spacing="-0.01" fill="${st.label}" paint-order="stroke" stroke="${fill}" stroke-width="0.08" stroke-linejoin="round" pointer-events="none">${escapeXml(zone.name)}</text>`);
-      if (area >= 3 && !isNested) {
-        parts.push(`<text x="${cx.toFixed(3)}" y="${(cy + 0.24).toFixed(3)}" text-anchor="middle" dominant-baseline="middle" font-size="0.21" fill="${st.label}" opacity="0.74" pointer-events="none">${area.toFixed(1)} m²</text>`);
-      }
+  const halo = tint?.fill || zone.color || st.fill;
+  const parts: string[] = [];
+  if (isOverlay) {
+    parts.push(`<text x="${(minX + 0.35).toFixed(3)}" y="${(minY + 0.42).toFixed(3)}" text-anchor="start" dominant-baseline="middle" font-size="0.25" font-weight="700" letter-spacing="0.01" fill="${st.label}" paint-order="stroke" stroke="#ffffff" stroke-width="0.1" stroke-linejoin="round" pointer-events="none">${escapeXml(zone.name)} · ${area.toFixed(0)} m²</text>`);
+  } else {
+    const labelY = isNested ? (maxY - minY < 1.2 ? minY - 0.18 : minY + 0.24) : (area >= 3 ? cy - 0.14 : cy);
+    const fs = isNested ? '0.22' : (area >= 8 ? '0.35' : '0.28');
+    parts.push(`<text x="${cx.toFixed(3)}" y="${labelY.toFixed(3)}" text-anchor="middle" dominant-baseline="middle" font-size="${fs}" font-weight="600" letter-spacing="-0.01" fill="${st.label}" paint-order="stroke" stroke="${halo}" stroke-width="0.09" stroke-linejoin="round" pointer-events="none">${escapeXml(zone.name)}</text>`);
+    if (area >= 3 && !isNested) {
+      parts.push(`<text x="${cx.toFixed(3)}" y="${(cy + 0.24).toFixed(3)}" text-anchor="middle" dominant-baseline="middle" font-size="0.21" fill="${st.label}" opacity="0.78" paint-order="stroke" stroke="${halo}" stroke-width="0.06" stroke-linejoin="round" pointer-events="none">${area.toFixed(1)} m²</text>`);
     }
   }
-  return `<g class="fp-zone-g" data-zone-id="${escapeXml(zone.id)}">${parts.join('')}</g>`;
+  return parts.join('');
 }
 
 export function renderLevelGeometrySvg(
@@ -305,6 +341,9 @@ export function renderLevelGeometrySvg(
     boundsCenter?: Point2D | null;
     highlightedZoneId?: string | null;
     zoneTints?: Record<string, string>;
+    overlays?: SitePlanOverlay[];
+    defsPrefix?: string;
+    clipPathId?: string | null;
   } = {},
 ): string {
   const ghost = options.ghost ?? false;
@@ -313,7 +352,9 @@ export function renderLevelGeometrySvg(
   const isOverview = options.isOverview ?? false;
   const boundsCenter = options.boundsCenter ?? null;
   const hiZone = options.highlightedZoneId ?? null;
-  const zoneTints = options.zoneTints ?? {};
+  const prefix = options.defsPrefix ?? 'sp';
+  const overlays = ghost ? [] : (options.overlays ?? []);
+  const tintMap = collectZoneTints(overlays, options.zoneTints);
 
   const zones = plan.zones.filter(z => z.level_id === lvl.id);
   const walls = plan.walls.filter(w => w.level_id === lvl.id);
@@ -321,15 +362,47 @@ export function renderLevelGeometrySvg(
   const baseZones = zones.filter(z => !z.parent_id && z.kind !== 'custom' && z.kind !== 'outdoor');
   const overlayZones = zones.filter(z => !z.parent_id && (z.kind === 'custom' || z.kind === 'outdoor'));
   const nestedZones = zones.filter(z => Boolean(z.parent_id));
+  const orderedZones = [...baseZones, ...nestedZones, ...overlayZones];
+
+  const heatmaps = overlays.filter((o): o is HeatmapOverlay => o.kind === 'heatmap');
+  const radii = overlays.filter((o): o is RadiusOverlay => o.kind === 'radius');
+  const zoneBadges = overlays.filter((o): o is ZoneBadgeOverlay => o.kind === 'zone_badge');
+  const pointEffects = overlays.filter((o): o is PointEffectOverlay => o.kind === 'point_effect');
 
   const out: string[] = [];
+  // 1. Zone base polygons (+ zone_tint fills)
   if (showZones) {
-    for (const z of [...baseZones, ...nestedZones, ...overlayZones]) {
-      out.push(renderZoneSvg(z, hiZone, ghost, zoneTints[z.id]));
+    for (const z of orderedZones) {
+      out.push(renderZonePolygonSvg(z, hiZone, ghost, tintMap[z.id]));
     }
   }
+  // 2. Under-wall spatial overlays (clipped heatmaps & coverage/glow radii)
+  for (const hm of heatmaps) {
+    const svg = renderLevelHeatmapSvg(plan, lvl, hm, prefix, options.clipPathId);
+    if (svg) out.push(svg);
+  }
+  for (const rad of radii) {
+    const svg = renderLevelRadiusSvg(lvl, rad, options.clipPathId);
+    if (svg) out.push(svg);
+  }
+  // 3. Architectural fixtures & walls/openings/dimensions
   for (const f of fixtures) out.push(renderFixtureSvg(f, ghost));
   for (const w of walls) out.push(renderWallSvg(w, showDimensions, isOverview, boundsCenter, ghost));
+  // 4. Crisp zone labels on top of heatmaps & radii
+  if (showZones && !ghost) {
+    for (const z of orderedZones) {
+      out.push(renderZoneLabelSvg(z, ghost, tintMap[z.id]));
+    }
+  }
+  // 5. Mid-layer level-local overlays (zone badges & point effects)
+  if (zoneBadges.length) {
+    const svg = renderLevelZoneBadgesSvg(plan, lvl, zoneBadges, isOverview);
+    if (svg) out.push(svg);
+  }
+  if (pointEffects.length) {
+    const svg = renderLevelPointEffectsSvg(lvl, pointEffects, isOverview);
+    if (svg) out.push(svg);
+  }
   return `<g${ghost ? ' opacity="0.16" pointer-events="none"' : ''}>${out.join('\n')}</g>`;
 }
 
@@ -344,8 +417,10 @@ export type BaseRenderOptions = {
   showZones?: boolean;
   showOnionSkin?: boolean;
   highlightedZoneId?: string | null;
-  /** Optional map of zoneId -> hex fill tint (e.g., room temperature heatmap in chains-automation) */
+  /** Optional map of zoneId -> hex fill tint (legacy shorthand; prefer overlays with kind: 'zone_tint') */
   zoneTints?: Record<string, string>;
+  /** Composable domain-agnostic overlays (heatmaps, radii, zone tints, links, zone badges, point effects) */
+  overlays?: SitePlanOverlay[];
   /** Prefix matching renderArchitecturalDefs(prefix) */
   defsPrefix?: string;
 };
@@ -363,12 +438,17 @@ export function renderArchitecturalBaseSvg(plan: SitePlan, options: BaseRenderOp
   const showOnionSkin = options.showOnionSkin ?? false;
   const hiZone = options.highlightedZoneId ?? null;
   const zoneTints = options.zoneTints ?? {};
+  const overlays = options.overlays ?? [];
+  const linkOverlays = overlays.filter((o): o is LinkOverlay => o.kind === 'link');
   const prefix = options.defsPrefix ?? 'sp';
 
   const buildingById = new Map(plan.buildings.map(b => [b.id, b]));
   const parts: string[] = [];
+  let activeRenderedLevelId: string | null = options.levelId ?? null;
 
   if (scope === 'overview') {
+    const lotClipId = `${prefix}-clip-lot`;
+    parts.push(`<clipPath id="${lotClipId}"><rect x="0" y="0" width="${plan.site.width_m}" height="${plan.site.height_m}" /></clipPath>`);
     parts.push(`<rect x="0" y="0" width="${plan.site.width_m}" height="${plan.site.height_m}" fill="#f1f5ec" stroke="#9db296" stroke-width="0.09" stroke-dasharray="0.4 0.22" />`);
     if (showDimensions) {
       parts.push(`<text x="${(plan.site.width_m / 2).toFixed(3)}" y="-0.65" text-anchor="middle" font-size="0.44" font-weight="600" font-family="ui-monospace,monospace" fill="#546c5c">${escapeXml(formatLengthM(plan.site.width_m))}</text>`);
@@ -377,7 +457,7 @@ export function renderArchitecturalBaseSvg(plan: SitePlan, options: BaseRenderOp
     const outdoorLevel = plan.levels.find(l => !l.building_id);
     if (outdoorLevel) {
       parts.push(renderLevelGeometrySvg(plan, outdoorLevel, {
-        showZones, showDimensions: false, isOverview: true, highlightedZoneId: hiZone, zoneTints,
+        showZones, showDimensions: false, isOverview: true, highlightedZoneId: hiZone, zoneTints, overlays, defsPrefix: prefix, clipPathId: lotClipId,
       }));
     }
     for (const bld of plan.buildings) {
@@ -391,12 +471,14 @@ export function renderArchitecturalBaseSvg(plan: SitePlan, options: BaseRenderOp
       if (bLvl) {
         const lvlFp = effectiveLevelFootprint(bLvl, bld) ?? bld.footprint;
         const lvlCenter = polygonCentroid(lvlFp);
+        const clipId = `${prefix}-clip-${safeDomId(bLvl.id)}`;
+        inner.push(`<clipPath id="${clipId}"><polygon points="${polygonPointsAttr(lvlFp)}" /></clipPath>`);
         if (bLvl.footprint && bLvl.footprint.length >= 3) {
           inner.push(`<polygon points="${polygonPointsAttr(bld.footprint)}" fill="url(#${prefix}-roof-hatch)" fill-opacity="0.72" stroke="#98abb3" stroke-width="0.06" stroke-dasharray="0.24 0.14" />`);
         }
         inner.push(`<polygon points="${polygonPointsAttr(lvlFp)}" fill="#ffffff" stroke="#9eb2ba" stroke-width="0.06" filter="url(#${prefix}-building-shadow)" />`);
         inner.push(renderLevelGeometrySvg(plan, bLvl, {
-          showZones, showDimensions, isOverview: true, boundsCenter: lvlCenter, highlightedZoneId: hiZone, zoneTints,
+          showZones, showDimensions, isOverview: true, boundsCenter: lvlCenter, highlightedZoneId: hiZone, zoneTints, overlays, defsPrefix: prefix, clipPathId: clipId,
         }));
       } else {
         const roofCenter = polygonCentroid(bld.footprint);
@@ -418,10 +500,14 @@ export function renderArchitecturalBaseSvg(plan: SitePlan, options: BaseRenderOp
       : plan.levels.find(l => l.building_id === scope && l.ordinal === ordinal)
         ?? plan.levels.find(l => l.building_id === scope);
     if (lvl) {
+      activeRenderedLevelId = lvl.id;
       const bld = lvl.building_id ? buildingById.get(lvl.building_id) : undefined;
       const curFp = bld ? (effectiveLevelFootprint(lvl, bld) ?? bld.footprint) : null;
       const curCenter = curFp ? polygonCentroid(curFp) : null;
+      let clipId: string | null = null;
       if (bld && curFp) {
+        clipId = `${prefix}-clip-${safeDomId(lvl.id)}`;
+        parts.push(`<clipPath id="${clipId}"><polygon points="${polygonPointsAttr(curFp)}" /></clipPath>`);
         if (lvl.footprint && lvl.footprint.length >= 3) {
           parts.push(`<polygon points="${polygonPointsAttr(bld.footprint)}" fill="url(#${prefix}-roof-hatch)" fill-opacity="0.72" stroke="#98abb3" stroke-width="0.06" stroke-dasharray="0.24 0.14" />`);
         }
@@ -433,14 +519,20 @@ export function renderArchitecturalBaseSvg(plan: SitePlan, options: BaseRenderOp
           .sort((a, b) => b.ordinal - a.ordinal)[0];
         if (below) {
           parts.push(renderLevelGeometrySvg(plan, below, {
-            ghost: true, showZones, showDimensions: false, isOverview: false, boundsCenter: curCenter,
+            ghost: true, showZones, showDimensions: false, isOverview: false, boundsCenter: curCenter, defsPrefix: prefix,
           }));
         }
       }
       parts.push(renderLevelGeometrySvg(plan, lvl, {
-        showZones, showDimensions, isOverview: false, boundsCenter: curCenter, highlightedZoneId: hiZone, zoneTints,
+        showZones, showDimensions, isOverview: false, boundsCenter: curCenter, highlightedZoneId: hiZone, zoneTints, overlays, defsPrefix: prefix, clipPathId: clipId,
       }));
     }
+  }
+
+  // Vector links (cables/uplinks/connections) rendered in view space across walls/buildings
+  if (linkOverlays.length) {
+    const linksSvg = renderLinksOverlaySvg(plan, linkOverlays, scope, ordinal, activeRenderedLevelId);
+    if (linksSvg) parts.push(linksSvg);
   }
 
   return parts.join('\n');
@@ -453,7 +545,7 @@ export function renderArchitecturalBaseSvg(plan: SitePlan, options: BaseRenderOp
 export function exportSitePlanSvg(
   plan: SitePlan,
   items: PlacedItem[],
-  options: { levelId?: string | null; ordinal?: number; showDimensions?: boolean } = {},
+  options: { levelId?: string | null; ordinal?: number; showDimensions?: boolean; overlays?: SitePlanOverlay[] } = {},
 ): string {
   const showDimensions = options.showDimensions ?? true;
   const singleLevel: Level | undefined = options.levelId
@@ -483,6 +575,7 @@ export function exportSitePlanSvg(
     ordinal: options.ordinal ?? 0,
     showDimensions,
     showZones: true,
+    overlays: options.overlays,
     defsPrefix: 'exp',
   });
 

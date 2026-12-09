@@ -21,6 +21,7 @@ import {
   type PlacedItem,
   type SitePlan,
 } from "./siteplan/schema.ts";
+import { getHeatmapLegend, type SitePlanOverlay } from "./siteplan/overlays.ts";
 import { renderArchitecturalBaseSvg, renderArchitecturalDefs } from "./siteplan/svg.ts";
 
 const MOUNTS = ["", "floor", "desk", "shelf", "rack", "wall", "ceiling", "outdoor"] as const;
@@ -33,6 +34,9 @@ interface LiveSummary {
   badge: string;
   color: string;
   temperature?: number;
+  motion?: boolean;
+  lightOn?: boolean;
+  dimFraction?: number;
 }
 
 interface PlacedDeviceMeta {
@@ -104,13 +108,35 @@ function numVal(v: unknown): number | undefined {
   return typeof v === "number" && Number.isFinite(v) ? v : undefined;
 }
 
+function loadBoolPref(key: string, fallback: boolean): boolean {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === "1") return true;
+    if (raw === "0") return false;
+  } catch {
+    // ignore storage errors
+  }
+  return fallback;
+}
+
+function saveBoolPref(key: string, value: boolean) {
+  try {
+    window.localStorage.setItem(key, value ? "1" : "0");
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function deviceLiveSummary(entry: DeviceEntry): LiveSummary {
   const { device, state } = entry;
   const power = state.power?.value;
   const dim = numVal(state.dimlevel?.value ?? state.brightness?.value);
   const temp = numVal(state.temperature?.value);
   const hum = numVal(state.humidity?.value);
-  const motion = state.motion?.value === true || state.occupancy?.value === true;
+  const motion =
+    state.motion?.value === true ||
+    state.occupancy?.value === true ||
+    state.presence?.value === true;
   const contact = state.contact?.value;
   const open = state.open?.value === true || contact === false;
   const isLight = device.classes.includes("light") || device.classes.includes("dimmer");
@@ -119,7 +145,11 @@ function deviceLiveSummary(entry: DeviceEntry): LiveSummary {
   if (isLight) {
     const on = power === true;
     const badge = on ? (dim !== undefined ? `ON ${Math.round(dim)}%` : "ON") : power === false ? "OFF" : "";
-    return { active: on, badge, color: on ? "#d97706" : "#64748b", temperature: temp };
+    const dimFraction = dim !== undefined ? Math.max(0.25, Math.min(1, dim / 100)) : 1;
+    return { active: on, badge, color: on ? "#d97706" : "#64748b", temperature: temp, motion, lightOn: on, dimFraction };
+  }
+  if (motion) {
+    return { active: true, badge: "Motion", color: "#e11d48", temperature: temp, motion: true };
   }
   if (temp !== undefined) {
     const badge = `${temp.toFixed(1)}°C${hum !== undefined ? ` · ${Math.round(hum)}%` : ""}`;
@@ -127,9 +157,6 @@ function deviceLiveSummary(entry: DeviceEntry): LiveSummary {
   }
   if (hum !== undefined) {
     return { active: false, badge: `${Math.round(hum)}% RH`, color: "#0284c7" };
-  }
-  if (motion) {
-    return { active: true, badge: "Motion", color: "#059669" };
   }
   if (open) {
     return { active: true, badge: "Open", color: "#dc2626" };
@@ -189,9 +216,18 @@ export function FloorPlanView(props: {
   const [showDimensions, setShowDimensions] = createSignal(true);
   const [showZones, setShowZones] = createSignal(true);
   const [showOnionSkin, setShowOnionSkin] = createSignal(true);
-  const [showValues, setShowValues] = createSignal(true);
-  const [climateTint, setClimateTint] = createSignal(false);
+  const [showValues, setShowValues] = createSignal(loadBoolPref("chains.fp.showValues", true));
+  const [tempHeatmap, setTempHeatmap] = createSignal(loadBoolPref("chains.fp.tempHeatmap", false));
+  const [presenceOverlay, setPresenceOverlay] = createSignal(loadBoolPref("chains.fp.presenceOverlay", true));
+  const [lightsGlow, setLightsGlow] = createSignal(loadBoolPref("chains.fp.lightsGlow", false));
   const [view, setView] = createSignal<ViewBox>({ x: -1, y: -1, w: 28, h: 20 });
+
+  createEffect(() => [showValues(), tempHeatmap(), presenceOverlay(), lightsGlow()] as const, ([sv, th, po, lg]) => {
+    saveBoolPref("chains.fp.showValues", sv);
+    saveBoolPref("chains.fp.tempHeatmap", th);
+    saveBoolPref("chains.fp.presenceOverlay", po);
+    saveBoolPref("chains.fp.lightsGlow", lg);
+  });
 
   // Flexible device filters
   const [search, setSearch] = createSignal("");
@@ -476,29 +512,98 @@ export function FloorPlanView(props: {
   const unplacedEntries = createMemo(() => filteredEntries().filter(e => !e.device.spatial));
   const totalPlacedCount = createMemo(() => allEntries().filter(e => !!e.device.spatial).length);
 
-  // Optional climate zone tinting derived from temperature sensors placed in each zone
-  const zoneTints = createMemo<Record<string, string>>(() => {
+  // Data-driven SitePlan overlays (temperature heatmap, pulsing motion/presence icons, active light glow)
+  const tempLegend = getHeatmapLegend("temperature", 16, 26, "°C");
+
+  const activeOverlays = createMemo<SitePlanOverlay[]>(() => {
     const p = plan();
-    if (!p || !climateTint()) return {};
-    const sums = new Map<string, { sum: number; count: number }>();
-    for (const entry of allEntries()) {
-      const sp = entry.device.spatial;
-      if (!sp) continue;
-      const summary = deviceLiveSummary(entry);
-      if (summary.temperature === undefined) continue;
-      const hits = resolveOverlappingZones(p, sp.level_id, sp.x_m, sp.y_m);
-      for (const hit of hits) {
-        const cur = sums.get(hit.zoneId) ?? { sum: 0, count: 0 };
-        cur.sum += summary.temperature;
-        cur.count += 1;
-        sums.set(hit.zoneId, cur);
+    if (!p) return [];
+    const list: SitePlanOverlay[] = [];
+    const hgt = heightFilter();
+
+    if (tempHeatmap()) {
+      const samples: Array<{ level_id: string; x_m: number; y_m: number; value: number }> = [];
+      for (const entry of allEntries()) {
+        const sp = entry.device.spatial;
+        if (!sp) continue;
+        if (hgt && effectiveHeightBand(entry, p) !== hgt) continue;
+        const summary = deviceLiveSummary(entry);
+        if (summary.temperature === undefined) continue;
+        samples.push({ level_id: sp.level_id, x_m: sp.x_m, y_m: sp.y_m, value: summary.temperature });
+      }
+      if (samples.length) {
+        list.push({
+          kind: "heatmap",
+          id: "chains-temp-heatmap",
+          palette: "temperature",
+          min: 16,
+          max: 26,
+          opacity: 0.58,
+          samples,
+          clipToFootprint: true,
+        });
       }
     }
-    const tints: Record<string, string> = {};
-    for (const [zoneId, { sum, count }] of sums) {
-      tints[zoneId] = climateTintForTemp(sum / count);
+
+    if (lightsGlow()) {
+      for (const entry of allEntries()) {
+        const sp = entry.device.spatial;
+        if (!sp) continue;
+        const summary = deviceLiveSummary(entry);
+        if (!summary.lightOn) continue;
+        const frac = summary.dimFraction ?? 1;
+        list.push({
+          kind: "radius",
+          id: `light-glow-${deviceKey(entry)}`,
+          level_id: sp.level_id,
+          x_m: sp.x_m,
+          y_m: sp.y_m,
+          radius_m: 1.5 + frac * 1.1,
+          rings: [0.45, 0.78, 1.0],
+          color: "#f59e0b",
+          opacity: 0.22,
+          clipToFootprint: true,
+        });
+      }
     }
-    return tints;
+
+    if (presenceOverlay()) {
+      const seenZones = new Set<string>();
+      for (const entry of allEntries()) {
+        const sp = entry.device.spatial;
+        if (!sp) continue;
+        const summary = deviceLiveSummary(entry);
+        if (!summary.motion) continue;
+        const key = deviceKey(entry);
+        list.push({
+          kind: "point_effect",
+          id: `motion-pulse-${key}`,
+          level_id: sp.level_id,
+          x_m: sp.x_m,
+          y_m: sp.y_m,
+          effect: "pulse_ring",
+          color: "#e11d48",
+          radius_m: scope() === "overview" ? 0.65 : 0.5,
+        });
+        const hits = resolveOverlappingZones(p, sp.level_id, sp.x_m, sp.y_m);
+        const primaryZone = hits[0];
+        if (primaryZone && !seenZones.has(primaryZone.zoneId)) {
+          seenZones.add(primaryZone.zoneId);
+          list.push({
+            kind: "zone_badge",
+            id: `presence-zone-${primaryZone.zoneId}`,
+            zone_id: primaryZone.zoneId,
+            icon: "person",
+            label: "Motion",
+            color: "#e11d48",
+            bg: "#fff1f2",
+            pulse: true,
+          });
+        }
+      }
+    }
+
+    return list;
   });
 
   const baseSvg = createMemo(() => {
@@ -512,7 +617,7 @@ export function FloorPlanView(props: {
       showDimensions: showDimensions(),
       showZones: showZones(),
       showOnionSkin: showOnionSkin(),
-      zoneTints: zoneTints(),
+      overlays: activeOverlays(),
     });
   });
 
@@ -898,18 +1003,26 @@ export function FloorPlanView(props: {
                     </For>
                   </div>
 
-                  <div class="fp-toggles">
+                  <div class="fp-toggles" aria-label="Floor plan overlays">
                     <label class="check">
-                      <input type="checkbox" checked={onlyActive()} onChange={e => setOnlyActive(e.currentTarget.checked)} />
-                      Only active/ON
+                      <input type="checkbox" checked={tempHeatmap()} onChange={e => setTempHeatmap(e.currentTarget.checked)} />
+                      Temp map
+                    </label>
+                    <label class="check">
+                      <input type="checkbox" checked={presenceOverlay()} onChange={e => setPresenceOverlay(e.currentTarget.checked)} />
+                      Presence
+                    </label>
+                    <label class="check">
+                      <input type="checkbox" checked={lightsGlow()} onChange={e => setLightsGlow(e.currentTarget.checked)} />
+                      Lights glow
                     </label>
                     <label class="check">
                       <input type="checkbox" checked={showValues()} onChange={e => setShowValues(e.currentTarget.checked)} />
-                      Live values
+                      Pin labels
                     </label>
                     <label class="check">
-                      <input type="checkbox" checked={climateTint()} onChange={e => setClimateTint(e.currentTarget.checked)} />
-                      Climate tint
+                      <input type="checkbox" checked={onlyActive()} onChange={e => setOnlyActive(e.currentTarget.checked)} />
+                      Only active/ON
                     </label>
                     <Show when={hasActiveFilters()}>
                       <button type="button" class="quiet" onClick={clearFilters}>
@@ -1142,7 +1255,7 @@ export function FloorPlanView(props: {
                                   {stack.items.length}
                                 </text>
                               </Show>
-                              <Show when={showValues() || isSelected() || scope() !== "overview"}>
+                              <Show when={showValues() || isSelected()}>
                                 <Show
                                   when={verticalRows()}
                                   fallback={
@@ -1226,10 +1339,17 @@ export function FloorPlanView(props: {
                     </button>
                   </div>
 
-                  {/* Compass & Scale Bar */}
+                  {/* Compass, Scale Bar & Optional Thermal Legend */}
                   <div class="fp-scale-badge" aria-hidden="true">
                     <span>N ↑</span>
                     <span>{placedOnView().length} shown</span>
+                    <Show when={tempHeatmap()}>
+                      <span class="fp-heat-legend">
+                        <span>{tempLegend.ticks[0]}</span>
+                        <span class="fp-heat-legend-bar" />
+                        <span>{tempLegend.ticks[2]}</span>
+                      </span>
+                    </Show>
                   </div>
 
                   {/* Selected Device / Stack Popover */}

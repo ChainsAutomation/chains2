@@ -20,7 +20,8 @@ import {
   resolveOverlappingZones,
   siteToLocal,
 } from './geometry.ts';
-import { decomposeWall, exportSitePlanSvg } from './svg.ts';
+import { decomposeWall, exportSitePlanSvg, renderArchitecturalBaseSvg } from './svg.ts';
+import { getHeatmapLegend, samplePaletteHex, type SitePlanOverlay } from './overlays.ts';
 
 describe('siteplan schema & validation', () => {
   it('validates the built-in sample property plan cleanly', () => {
@@ -168,5 +169,101 @@ describe('siteplan SVG decomposition & export', () => {
     assert.ok(svg.includes('<svg'));
     assert.ok(svg.includes('Living Room'));
     assert.ok(svg.includes('Garage Bay'));
+  });
+
+  it('renders composable overlays in Z-order with clipping, cross-floor stubs, and zero inline style', () => {
+    const plan = createSampleSitePlan();
+    const overlays: SitePlanOverlay[] = [
+      {
+        kind: 'heatmap',
+        id: 'temp-map',
+        palette: 'temperature',
+        min: 16,
+        max: 26,
+        samples: [
+          { level_id: 'lvl:house-0', x_m: 2.5, y_m: 4.0, value: 18.0 },
+          { level_id: 'lvl:house-0', x_m: 8.5, y_m: 2.0, value: 24.5 },
+        ],
+      },
+      {
+        kind: 'radius',
+        id: 'ap-1',
+        level_id: 'lvl:house-0',
+        x_m: 6.0,
+        y_m: 4.2,
+        radius_m: 8,
+        rings: [0.5, 1.0],
+        color: '#2b8a9b',
+      },
+      {
+        kind: 'zone_badge',
+        id: 'motion-living',
+        zone_id: 'z-h0-living',
+        icon: 'person',
+        label: 'Motion',
+        color: '#dc2626',
+        pulse: true,
+      },
+      {
+        kind: 'point_effect',
+        id: 'ripple-1',
+        level_id: 'lvl:house-0',
+        x_m: 3.0,
+        y_m: 3.0,
+        effect: 'pulse_ring',
+        color: '#dc2626',
+      },
+      {
+        kind: 'link',
+        id: 'cable-same-floor',
+        from: { level_id: 'lvl:house-0', x_m: 10.4, y_m: 5.0, label: 'Core' },
+        to: { level_id: 'lvl:house-0', x_m: 2.0, y_m: 4.0, label: 'AP' },
+        color: '#1f5f8b',
+        curve: 0.4,
+        label: '2.5G',
+      },
+      {
+        kind: 'link',
+        id: 'cable-cross-floor',
+        from: { level_id: 'lvl:house-0', x_m: 10.4, y_m: 5.0, label: 'Core' },
+        to: { level_id: 'lvl:house-1', x_m: 9.0, y_m: 2.0, label: 'Office SW' },
+        color: '#7c3aed',
+        dashed: true,
+      },
+    ];
+
+    const svg = renderArchitecturalBaseSvg(plan, {
+      scope: 'bld:house',
+      ordinal: 0,
+      levelId: 'lvl:house-0',
+      overlays,
+      defsPrefix: 'test',
+    });
+
+    assert.ok(svg.includes('sp-overlay-heatmap'));
+    assert.ok(svg.includes('clip-path="url(#test-clip-lvl_house-0)"'));
+    assert.ok(svg.includes('sp-overlay-radius'));
+    assert.ok(svg.includes('sp-overlay-zone-badge'));
+    assert.ok(svg.includes('class="sp-pulse"'));
+    assert.ok(svg.includes('sp-overlay-point-effect'));
+    assert.ok(svg.includes('sp-overlay-link'));
+    assert.ok(svg.includes('2.5G'));
+    assert.ok(svg.includes('sp-overlay-link-stub'));
+    assert.ok(svg.includes('↑ 2nd floor'));
+    // Z-order guarantee: heatmap appears BEFORE exterior walls and room labels
+    assert.ok(svg.indexOf('sp-overlay-heatmap') < svg.indexOf('Living Room'));
+    // Strict CSP guarantee: no inline style="..." attribute anywhere
+    assert.ok(!svg.includes('style="'));
+
+    // Also verify Property Overview projects building-local overlays & links cleanly
+    const overviewSvg = renderArchitecturalBaseSvg(plan, { scope: 'overview', ordinal: 0, overlays, defsPrefix: 'ov' });
+    assert.ok(overviewSvg.includes('sp-overlay-heatmap'));
+    assert.ok(overviewSvg.includes('sp-overlay-link'));
+
+    // Legend & palette helpers
+    const legend = getHeatmapLegend('temperature', 16, 26, '°C');
+    assert.deepEqual(legend.ticks, ['16°C', '21°C', '26°C']);
+    assert.equal(samplePaletteHex('temperature', 0), '#2563eb');
+    assert.equal(samplePaletteHex('temperature', 1), '#ef4444');
   });
 });
