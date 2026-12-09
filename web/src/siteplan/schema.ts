@@ -72,7 +72,13 @@ export type Zone = {
 };
 
 export type FixtureKind =
-  | 'stairs' | 'table' | 'desk' | 'rack' | 'shelf' | 'cabinet' | 'bed' | 'counter' | 'tree' | 'panel';
+  | 'stairs' | 'fireplace' | 'pillar'
+  | 'sofa' | 'armchair' | 'tv' | 'table' | 'bed' | 'wardrobe'
+  | 'counter' | 'stove' | 'sink' | 'fridge' | 'dishwasher' | 'washer'
+  | 'toilet' | 'shower' | 'bathtub' | 'vanity'
+  | 'desk' | 'shelf' | 'cabinet'
+  | 'rack' | 'panel' | 'heater' | 'charger'
+  | 'car' | 'tree' | 'grill' | 'pool';
 
 export type Fixture = {
   id: string;
@@ -182,9 +188,95 @@ export const ZONE_KINDS: ZoneKind[] = [
   'lawn', 'garden', 'patio', 'driveway', 'deck', 'outdoor', 'custom',
 ];
 
-export const FIXTURE_KINDS: FixtureKind[] = [
-  'stairs', 'rack', 'panel', 'table', 'desk', 'shelf', 'cabinet', 'bed', 'counter', 'tree',
-];
+export type FixtureGroupItem = {
+  kind: FixtureKind;
+  label: string;
+  defaultW: number;
+  defaultH: number;
+};
+
+export type FixtureGroup = {
+  label: string;
+  items: readonly FixtureGroupItem[];
+};
+
+export const FIXTURE_GROUPS: readonly FixtureGroup[] = [
+  {
+    label: 'Structure',
+    items: [
+      { kind: 'stairs', label: 'Stairs', defaultW: 1.1, defaultH: 2.8 },
+      { kind: 'fireplace', label: 'Fireplace / Stove', defaultW: 0.8, defaultH: 0.6 },
+      { kind: 'pillar', label: 'Column / Pillar', defaultW: 0.35, defaultH: 0.35 },
+    ],
+  },
+  {
+    label: 'Living & Bedroom',
+    items: [
+      { kind: 'sofa', label: 'Sofa / Couch', defaultW: 2.2, defaultH: 0.9 },
+      { kind: 'armchair', label: 'Armchair / Chair', defaultW: 0.85, defaultH: 0.85 },
+      { kind: 'tv', label: 'TV / Media Console', defaultW: 1.5, defaultH: 0.4 },
+      { kind: 'table', label: 'Table', defaultW: 1.6, defaultH: 0.9 },
+      { kind: 'bed', label: 'Bed', defaultW: 1.8, defaultH: 2.1 },
+      { kind: 'wardrobe', label: 'Wardrobe / Closet', defaultW: 1.8, defaultH: 0.6 },
+    ],
+  },
+  {
+    label: 'Kitchen & Laundry',
+    items: [
+      { kind: 'counter', label: 'Kitchen Counter', defaultW: 2.2, defaultH: 0.6 },
+      { kind: 'stove', label: 'Stove / Cooktop', defaultW: 0.6, defaultH: 0.6 },
+      { kind: 'sink', label: 'Kitchen Sink', defaultW: 0.8, defaultH: 0.6 },
+      { kind: 'fridge', label: 'Fridge / Freezer', defaultW: 0.65, defaultH: 0.65 },
+      { kind: 'dishwasher', label: 'Dishwasher', defaultW: 0.6, defaultH: 0.6 },
+      { kind: 'washer', label: 'Washer / Dryer', defaultW: 0.6, defaultH: 0.6 },
+    ],
+  },
+  {
+    label: 'Bathroom',
+    items: [
+      { kind: 'toilet', label: 'Toilet', defaultW: 0.4, defaultH: 0.68 },
+      { kind: 'shower', label: 'Shower', defaultW: 0.9, defaultH: 0.9 },
+      { kind: 'bathtub', label: 'Bathtub', defaultW: 1.7, defaultH: 0.75 },
+      { kind: 'vanity', label: 'Bathroom Sink / Vanity', defaultW: 1.0, defaultH: 0.5 },
+    ],
+  },
+  {
+    label: 'Office & Storage',
+    items: [
+      { kind: 'desk', label: 'Desk', defaultW: 1.5, defaultH: 0.75 },
+      { kind: 'shelf', label: 'Shelf / Bookcase', defaultW: 1.2, defaultH: 0.4 },
+      { kind: 'cabinet', label: 'Cabinet / Storage', defaultW: 1.0, defaultH: 0.55 },
+    ],
+  },
+  {
+    label: 'Tech & Utilities',
+    items: [
+      { kind: 'rack', label: 'Network / Server Rack', defaultW: 0.8, defaultH: 0.9 },
+      { kind: 'panel', label: 'Electrical Panel', defaultW: 0.6, defaultH: 0.3 },
+      { kind: 'heater', label: 'Heat Pump / Heater', defaultW: 0.9, defaultH: 0.3 },
+      { kind: 'charger', label: 'EV Charger', defaultW: 0.35, defaultH: 0.25 },
+    ],
+  },
+  {
+    label: 'Outdoor & Garage',
+    items: [
+      { kind: 'car', label: 'Car / Parking Bay', defaultW: 4.6, defaultH: 1.9 },
+      { kind: 'tree', label: 'Tree / Bush', defaultW: 2.4, defaultH: 2.4 },
+      { kind: 'grill', label: 'BBQ / Grill', defaultW: 1.2, defaultH: 0.6 },
+      { kind: 'pool', label: 'Hot Tub / Pool', defaultW: 2.2, defaultH: 2.2 },
+    ],
+  },
+] as const;
+
+export const FIXTURE_KINDS: FixtureKind[] = FIXTURE_GROUPS.flatMap(g => g.items.map(i => i.kind));
+
+export function getFixturePreset(kind: FixtureKind): FixtureGroupItem {
+  for (const g of FIXTURE_GROUPS) {
+    const found = g.items.find(i => i.kind === kind);
+    if (found) return found;
+  }
+  return { kind, label: kind, defaultW: 1.0, defaultH: 0.6 };
+}
 
 export const MOUNT_KINDS: MountKind[] = [
   'floor', 'shelf', 'rack', 'wall', 'ceiling', 'desk', 'outdoor',

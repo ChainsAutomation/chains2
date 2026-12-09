@@ -240,41 +240,168 @@ function renderWallSvg(
   return parts.join('\n');
 }
 
-function renderFixtureSvg(fix: Fixture, ghost: boolean): string {
-  const cx = fix.x_m + fix.width_m / 2;
-  const cy = fix.y_m + fix.height_m / 2;
+export function renderFixtureSvg(fix: Fixture, ghost = false, selected = false): string {
+  const x = fix.x_m;
+  const y = fix.y_m;
+  const w = fix.width_m;
+  const h = fix.height_m;
+  const cx = x + w / 2;
+  const cy = y + h / 2;
   const transform = fix.rotation_deg ? ` transform="rotate(${fix.rotation_deg} ${cx.toFixed(3)} ${cy.toFixed(3)})"` : '';
+  const f = (n: number) => n.toFixed(3);
+  const selStroke = selected ? '#20635c' : null;
+  const sw = selected ? '0.09' : '0.045';
+  const labelSvg = (color = '#594b39', fs = Math.min(0.22, Math.max(0.11, Math.min(w, h) * 0.28))) =>
+    (!ghost && fix.label)
+      ? `<text x="${f(cx)}" y="${f(cy)}" text-anchor="middle" dominant-baseline="middle" font-size="${f(fs)}" font-weight="600" fill="${color}" pointer-events="none">${escapeXml(fix.label)}</text>`
+      : '';
+
   if (fix.kind === 'tree') {
-    const r = Math.min(fix.width_m, fix.height_m) / 2;
-    return `<g${transform}><circle cx="${(cx + 0.12).toFixed(3)}" cy="${(cy + 0.14).toFixed(3)}" r="${r.toFixed(3)}" fill="#263b2a" fill-opacity="0.08" /><circle cx="${cx.toFixed(3)}" cy="${cy.toFixed(3)}" r="${r.toFixed(3)}" fill="#c4dbb4" fill-opacity="0.76" stroke="#7ca269" stroke-width="0.05" /><circle cx="${(cx - r * 0.18).toFixed(3)}" cy="${(cy - r * 0.16).toFixed(3)}" r="${(r * 0.56).toFixed(3)}" fill="#d7e8ca" fill-opacity="0.55" /><circle cx="${cx.toFixed(3)}" cy="${cy.toFixed(3)}" r="${(r * 0.14).toFixed(3)}" fill="#6d5640" /></g>`;
+    const r = Math.min(w, h) / 2;
+    return `<g${transform}><circle cx="${f(cx + 0.12)}" cy="${f(cy + 0.14)}" r="${f(r)}" fill="#263b2a" fill-opacity="0.08" /><circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r)}" fill="#c4dbb4" fill-opacity="0.76" stroke="${selStroke ?? '#7ca269'}" stroke-width="${selected ? '0.09' : '0.05'}" /><circle cx="${f(cx - r * 0.18)}" cy="${f(cy - r * 0.16)}" r="${f(r * 0.56)}" fill="#d7e8ca" fill-opacity="0.55" /><circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r * 0.14)}" fill="#6d5640" /></g>`;
   }
+
   if (fix.kind === 'stairs') {
-    const treads = Math.max(4, Math.round(fix.height_m / 0.28));
+    const treads = Math.max(4, Math.round(h / 0.28));
     const lines: string[] = [
-      `<rect x="${fix.x_m.toFixed(3)}" y="${fix.y_m.toFixed(3)}" width="${fix.width_m.toFixed(3)}" height="${fix.height_m.toFixed(3)}" rx="0.05" fill="#f5f1e8" stroke="#7a8c94" stroke-width="0.05" />`,
+      `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="0.05" fill="#f5f1e8" stroke="${selStroke ?? '#7a8c94'}" stroke-width="${selected ? '0.09' : '0.05'}" />`,
     ];
     for (let i = 1; i < treads; i++) {
-      const y = fix.y_m + (fix.height_m * i) / treads;
-      lines.push(`<line x1="${fix.x_m.toFixed(3)}" y1="${y.toFixed(3)}" x2="${(fix.x_m + fix.width_m).toFixed(3)}" y2="${y.toFixed(3)}" stroke="#9aa8ae" stroke-width="0.032" />`);
+      const ty = y + (h * i) / treads;
+      lines.push(`<line x1="${f(x)}" y1="${f(ty)}" x2="${f(x + w)}" y2="${f(ty)}" stroke="#9aa8ae" stroke-width="0.032" />`);
     }
-    lines.push(`<line x1="${cx.toFixed(3)}" y1="${(fix.y_m + fix.height_m * 0.8).toFixed(3)}" x2="${cx.toFixed(3)}" y2="${(fix.y_m + fix.height_m * 0.2).toFixed(3)}" stroke="#5a6e77" stroke-width="0.045" />`);
-    lines.push(`<polyline points="${(cx - 0.16).toFixed(3)},${(fix.y_m + fix.height_m * 0.34).toFixed(3)} ${cx.toFixed(3)},${(fix.y_m + fix.height_m * 0.18).toFixed(3)} ${(cx + 0.16).toFixed(3)},${(fix.y_m + fix.height_m * 0.34).toFixed(3)}" fill="none" stroke="#5a6e77" stroke-width="0.045" />`);
+    lines.push(`<line x1="${f(cx)}" y1="${f(y + h * 0.8)}" x2="${f(cx)}" y2="${f(y + h * 0.2)}" stroke="#5a6e77" stroke-width="0.045" />`);
+    lines.push(`<polyline points="${f(cx - 0.16)},${f(y + h * 0.34)} ${f(cx)},${f(y + h * 0.18)} ${f(cx + 0.16)},${f(y + h * 0.34)}" fill="none" stroke="#5a6e77" stroke-width="0.045" />`);
     if (!ghost && fix.label) {
-      lines.push(`<rect x="${(cx - 0.52).toFixed(3)}" y="${(cy - 0.18).toFixed(3)}" width="1.04" height="0.36" rx="0.1" fill="#ffffff" fill-opacity="0.88" stroke="#c3d0d5" stroke-width="0.025" />`);
-      lines.push(`<text x="${cx.toFixed(3)}" y="${(cy + 0.01).toFixed(3)}" text-anchor="middle" dominant-baseline="middle" font-size="0.21" font-weight="700" fill="#324a54">${escapeXml(fix.label)}</text>`);
+      const pillW = Math.min(w * 0.92, Math.max(0.56, fix.label.length * 0.14 + 0.24));
+      lines.push(`<rect x="${f(cx - pillW / 2)}" y="${f(cy - 0.17)}" width="${f(pillW)}" height="0.34" rx="0.1" fill="#ffffff" fill-opacity="0.88" stroke="#c3d0d5" stroke-width="0.025" />`);
+      lines.push(`<text x="${f(cx)}" y="${f(cy + 0.01)}" text-anchor="middle" dominant-baseline="middle" font-size="0.2" font-weight="700" fill="#324a54" pointer-events="none">${escapeXml(fix.label)}</text>`);
     }
     return `<g${transform}>${lines.join('')}</g>`;
   }
-  const isTech = fix.kind === 'rack' || fix.kind === 'panel';
+
+  if (fix.kind === 'fireplace') {
+    const r = Math.min(w, h) * 0.22;
+    return `<g${transform}><rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="0.05" fill="#d7d2cc" stroke="${selStroke ?? '#6e655c'}" stroke-width="${sw}" /><rect x="${f(x + w * 0.12)}" y="${f(y + h * 0.14)}" width="${f(w * 0.76)}" height="${f(h * 0.72)}" rx="0.03" fill="#4f4842" fill-opacity="0.2" stroke="#6e655c" stroke-width="0.025" /><circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r)}" fill="#d97745" fill-opacity="0.72" stroke="#8a4421" stroke-width="0.025" />${labelSvg('#423932')}</g>`;
+  }
+
+  if (fix.kind === 'pillar') {
+    return `<g${transform}><rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="0.02" fill="#9eaab0" stroke="${selStroke ?? '#465861'}" stroke-width="${sw}" /><line x1="${f(x)}" y1="${f(y)}" x2="${f(x + w)}" y2="${f(y + h)}" stroke="#5c6f78" stroke-width="0.025" /><line x1="${f(x + w)}" y1="${f(y)}" x2="${f(x)}" y2="${f(y + h)}" stroke="#5c6f78" stroke-width="0.025" /></g>`;
+  }
+
+  if (fix.kind === 'sofa') {
+    const back = Math.min(0.22, h * 0.28);
+    const arm = Math.min(0.18, w * 0.11);
+    const cushions = Math.max(2, Math.round((w - arm * 2) / 0.65));
+    const divs: string[] = [];
+    for (let i = 1; i < cushions; i++) {
+      const dx = x + arm + ((w - arm * 2) * i) / cushions;
+      divs.push(`<line x1="${f(dx)}" y1="${f(y + back)}" x2="${f(dx)}" y2="${f(y + h)}" stroke="#b8a890" stroke-width="0.028" />`);
+    }
+    return `<g${transform}><rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="0.09" fill="#e9e0d3" stroke="${selStroke ?? '#9c8b74'}" stroke-width="${sw}" /><rect x="${f(x + arm)}" y="${f(y)}" width="${f(w - arm * 2)}" height="${f(back)}" rx="0.05" fill="#ddd1c0" stroke="#9c8b74" stroke-width="0.028" /><rect x="${f(x)}" y="${f(y)}" width="${f(arm)}" height="${f(h)}" rx="0.06" fill="#ddd1c0" stroke="#9c8b74" stroke-width="0.028" /><rect x="${f(x + w - arm)}" y="${f(y)}" width="${f(arm)}" height="${f(h)}" rx="0.06" fill="#ddd1c0" stroke="#9c8b74" stroke-width="0.028" />${divs.join('')}${labelSvg('#594b39')}</g>`;
+  }
+
+  if (fix.kind === 'armchair') {
+    const back = Math.min(0.2, h * 0.26);
+    const arm = Math.min(0.16, w * 0.18);
+    return `<g${transform}><rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="0.1" fill="#e9e0d3" stroke="${selStroke ?? '#9c8b74'}" stroke-width="${sw}" /><rect x="${f(x + arm)}" y="${f(y)}" width="${f(w - arm * 2)}" height="${f(back)}" rx="0.05" fill="#ddd1c0" stroke="#9c8b74" stroke-width="0.026" /><rect x="${f(x)}" y="${f(y)}" width="${f(arm)}" height="${f(h * 0.88)}" rx="0.05" fill="#ddd1c0" stroke="#9c8b74" stroke-width="0.026" /><rect x="${f(x + w - arm)}" y="${f(y)}" width="${f(arm)}" height="${f(h * 0.88)}" rx="0.05" fill="#ddd1c0" stroke="#9c8b74" stroke-width="0.026" />${labelSvg('#594b39')}</g>`;
+  }
+
+  if (fix.kind === 'tv') {
+    const screenH = Math.max(0.06, h * 0.22);
+    return `<g${transform}><rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="0.05" fill="#dfe5e8" stroke="${selStroke ?? '#6e818a'}" stroke-width="${sw}" /><rect x="${f(x + w * 0.08)}" y="${f(y + h * 0.18)}" width="${f(w * 0.84)}" height="${f(screenH)}" rx="0.02" fill="#2c3e47" />${labelSvg('#364b54')}</g>`;
+  }
+
+  if (fix.kind === 'bed') {
+    const pillowH = Math.min(0.42, h * 0.22);
+    const pillowW = Math.max(0.2, (w - 0.24) / (w >= 1.3 ? 2 : 1) - 0.06);
+    const pillows = w >= 1.3
+      ? `<rect x="${f(x + 0.1)}" y="${f(y + 0.1)}" width="${f(pillowW)}" height="${f(pillowH)}" rx="0.08" fill="#ffffff" stroke="#b3a594" stroke-width="0.026" /><rect x="${f(x + w - 0.1 - pillowW)}" y="${f(y + 0.1)}" width="${f(pillowW)}" height="${f(pillowH)}" rx="0.08" fill="#ffffff" stroke="#b3a594" stroke-width="0.026" />`
+      : `<rect x="${f(x + 0.12)}" y="${f(y + 0.1)}" width="${f(w - 0.24)}" height="${f(pillowH)}" rx="0.08" fill="#ffffff" stroke="#b3a594" stroke-width="0.026" />`;
+    return `<g${transform}><rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="0.08" fill="#eae2d7" stroke="${selStroke ?? '#a3937e'}" stroke-width="${sw}" /><rect x="${f(x + 0.04)}" y="${f(y + pillowH + 0.18)}" width="${f(w - 0.08)}" height="${f(Math.max(0.1, h - pillowH - 0.22))}" rx="0.05" fill="#f5f0e8" stroke="#c7baa8" stroke-width="0.024" />${pillows}${labelSvg('#594b39')}</g>`;
+  }
+
+  if (fix.kind === 'wardrobe') {
+    return `<g${transform}><rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="0.04" fill="#e5dcd0" stroke="${selStroke ?? '#9c8d7a'}" stroke-width="${sw}" /><line x1="${f(x + 0.05)}" y1="${f(y + h * 0.5)}" x2="${f(x + w - 0.05)}" y2="${f(y + h * 0.5)}" stroke="#b3a38e" stroke-width="0.025" stroke-dasharray="0.12 0.08" /><line x1="${f(cx)}" y1="${f(y)}" x2="${f(cx)}" y2="${f(y + h)}" stroke="#b3a38e" stroke-width="0.025" />${labelSvg('#594b39')}</g>`;
+  }
+
+  if (fix.kind === 'stove') {
+    const r = Math.min(w, h) * 0.15;
+    const pts: Point2D[] = [
+      [x + w * 0.3, y + h * 0.3],
+      [x + w * 0.7, y + h * 0.3],
+      [x + w * 0.3, y + h * 0.7],
+      [x + w * 0.7, y + h * 0.7],
+    ];
+    const rings = pts.map(([bx, by]) => `<circle cx="${f(bx)}" cy="${f(by)}" r="${f(r)}" fill="none" stroke="#53656e" stroke-width="0.032" /><circle cx="${f(bx)}" cy="${f(by)}" r="${f(r * 0.35)}" fill="#53656e" />`).join('');
+    return `<g${transform}><rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="0.04" fill="#eef1f2" stroke="${selStroke ?? '#7a8c94'}" stroke-width="${sw}" />${rings}${labelSvg('#394c54')}</g>`;
+  }
+
+  if (fix.kind === 'sink' || fix.kind === 'vanity') {
+    const isVanity = fix.kind === 'vanity';
+    const bw = w * (isVanity ? 0.56 : 0.76);
+    const bh = h * 0.66;
+    const bx = cx - bw / 2;
+    const by = cy - bh / 2 + h * 0.04;
+    const basin = isVanity
+      ? `<ellipse cx="${f(cx)}" cy="${f(cy + h * 0.04)}" rx="${f(bw * 0.5)}" ry="${f(bh * 0.48)}" fill="#ffffff" stroke="#7d9aa6" stroke-width="0.03" />`
+      : `<rect x="${f(bx)}" y="${f(by)}" width="${f(bw)}" height="${f(bh)}" rx="0.07" fill="#ffffff" stroke="#7d9aa6" stroke-width="0.03" />`;
+    return `<g${transform}><rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="0.05" fill="#e6f0f2" stroke="${selStroke ?? '#7d9aa6'}" stroke-width="${sw}" />${basin}<circle cx="${f(cx)}" cy="${f(cy + h * 0.04)}" r="${f(Math.min(w, h) * 0.05)}" fill="#7d9aa6" /><line x1="${f(cx)}" y1="${f(y + 0.04)}" x2="${f(cx)}" y2="${f(y + h * 0.24)}" stroke="#5c7885" stroke-width="0.032" />${labelSvg('#36525c')}</g>`;
+  }
+
+  if (fix.kind === 'fridge' || fix.kind === 'dishwasher') {
+    const isFridge = fix.kind === 'fridge';
+    const detail = isFridge
+      ? `<line x1="${f(x + 0.04)}" y1="${f(y + h - 0.08)}" x2="${f(x + w - 0.04)}" y2="${f(y + h - 0.08)}" stroke="#718994" stroke-width="0.032" />`
+      : `<line x1="${f(x + w * 0.2)}" y1="${f(y + h - 0.09)}" x2="${f(x + w * 0.8)}" y2="${f(y + h - 0.09)}" stroke="#718994" stroke-width="0.036" />`;
+    return `<g${transform}><rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="0.05" fill="#e8eff2" stroke="${selStroke ?? '#738b96'}" stroke-width="${sw}" />${detail}${labelSvg('#384f59')}</g>`;
+  }
+
+  if (fix.kind === 'washer') {
+    const r = Math.min(w, h) * 0.3;
+    return `<g${transform}><rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="0.05" fill="#e8eff2" stroke="${selStroke ?? '#738b96'}" stroke-width="${sw}" /><circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r)}" fill="#ffffff" stroke="#738b96" stroke-width="0.03" /><circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r * 0.58)}" fill="none" stroke="#9eb3bd" stroke-width="0.022" />${labelSvg('#384f59')}</g>`;
+  }
+
+  if (fix.kind === 'toilet') {
+    const tankH = h * 0.28;
+    const bowlRy = (h - tankH) * 0.46;
+    const bowlRx = w * 0.44;
+    const bowlCy = y + tankH + bowlRy + 0.02;
+    return `<g${transform}><rect x="${f(x + w * 0.06)}" y="${f(y)}" width="${f(w * 0.88)}" height="${f(tankH)}" rx="0.05" fill="#f3f7f8" stroke="${selStroke ?? '#7c99a6'}" stroke-width="${sw}" /><ellipse cx="${f(cx)}" cy="${f(bowlCy)}" rx="${f(bowlRx)}" ry="${f(bowlRy)}" fill="#ffffff" stroke="${selStroke ?? '#7c99a6'}" stroke-width="${sw}" /><ellipse cx="${f(cx)}" cy="${f(bowlCy + bowlRy * 0.06)}" rx="${f(bowlRx * 0.65)}" ry="${f(bowlRy * 0.66)}" fill="#e9f2f5" stroke="#a6bec9" stroke-width="0.02" /></g>`;
+  }
+
+  if (fix.kind === 'shower') {
+    const dr = Math.min(w, h) * 0.08;
+    return `<g${transform}><rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="0.05" fill="#e8f3f6" stroke="${selStroke ?? '#739aa8'}" stroke-width="${sw}" /><line x1="${f(x + 0.05)}" y1="${f(y + 0.05)}" x2="${f(x + w - 0.05)}" y2="${f(y + h - 0.05)}" stroke="#b1cdd6" stroke-width="0.024" /><line x1="${f(x + w - 0.05)}" y1="${f(y + 0.05)}" x2="${f(x + 0.05)}" y2="${f(y + h - 0.05)}" stroke="#b1cdd6" stroke-width="0.024" /><circle cx="${f(cx)}" cy="${f(cy)}" r="${f(dr)}" fill="#ffffff" stroke="#739aa8" stroke-width="0.028" />${labelSvg('#365763')}</g>`;
+  }
+
+  if (fix.kind === 'bathtub') {
+    const pad = Math.min(w, h) * 0.12;
+    const dr = Math.min(w, h) * 0.06;
+    return `<g${transform}><rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="0.08" fill="#e8f3f6" stroke="${selStroke ?? '#739aa8'}" stroke-width="${sw}" /><rect x="${f(x + pad)}" y="${f(y + pad)}" width="${f(w - pad * 2)}" height="${f(h - pad * 2)}" rx="${f(Math.min(w, h) * 0.28)}" fill="#ffffff" stroke="#8eb1bd" stroke-width="0.03" /><circle cx="${f(x + pad * 2.1)}" cy="${f(cy)}" r="${f(dr)}" fill="#739aa8" />${labelSvg('#365763')}</g>`;
+  }
+
+  if (fix.kind === 'car') {
+    const rx = Math.min(w, h) * 0.22;
+    return `<g${transform}><rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="${f(rx)}" fill="#dde4e8" stroke="${selStroke ?? '#5c727d'}" stroke-width="${sw}" /><rect x="${f(x + w * 0.22)}" y="${f(y + h * 0.14)}" width="${f(w * 0.52)}" height="${f(h * 0.72)}" rx="${f(rx * 0.55)}" fill="#f2f6f8" stroke="#7c929c" stroke-width="0.03" /><line x1="${f(x + w * 0.34)}" y1="${f(y + h * 0.14)}" x2="${f(x + w * 0.34)}" y2="${f(y + h * 0.86)}" stroke="#9bb0ba" stroke-width="0.025" /><line x1="${f(x + w * 0.62)}" y1="${f(y + h * 0.14)}" x2="${f(x + w * 0.62)}" y2="${f(y + h * 0.86)}" stroke="#9bb0ba" stroke-width="0.025" />${labelSvg('#364c57')}</g>`;
+  }
+
+  if (fix.kind === 'grill') {
+    return `<g${transform}><rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="0.07" fill="#5b6366" fill-opacity="0.22" stroke="${selStroke ?? '#575f63'}" stroke-width="${sw}" /><line x1="${f(x + w * 0.25)}" y1="${f(y + 0.06)}" x2="${f(x + w * 0.25)}" y2="${f(y + h - 0.06)}" stroke="#6c757a" stroke-width="0.025" /><line x1="${f(x + w * 0.5)}" y1="${f(y + 0.06)}" x2="${f(x + w * 0.5)}" y2="${f(y + h - 0.06)}" stroke="#6c757a" stroke-width="0.025" /><line x1="${f(x + w * 0.75)}" y1="${f(y + 0.06)}" x2="${f(x + w * 0.75)}" y2="${f(y + h - 0.06)}" stroke="#6c757a" stroke-width="0.025" />${labelSvg('#384045')}</g>`;
+  }
+
+  if (fix.kind === 'pool') {
+    const pad = Math.min(w, h) * 0.1;
+    return `<g${transform}><rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="${f(Math.min(w, h) * 0.16)}" fill="#cde8f2" stroke="${selStroke ?? '#4f8ea8'}" stroke-width="${sw}" /><rect x="${f(x + pad)}" y="${f(y + pad)}" width="${f(w - pad * 2)}" height="${f(h - pad * 2)}" rx="${f(Math.min(w, h) * 0.12)}" fill="#a7d7eb" fill-opacity="0.65" stroke="#6aa9c2" stroke-width="0.028" />${labelSvg('#21556b')}</g>`;
+  }
+
+  const isTech = fix.kind === 'rack' || fix.kind === 'panel' || fix.kind === 'heater' || fix.kind === 'charger';
   const fill = isTech ? '#d6e6ea' : '#e9e0d3';
-  const stroke = isTech ? '#4c7b8a' : '#ad9d86';
+  const stroke = selStroke ?? (isTech ? '#4c7b8a' : '#ad9d86');
   const techLines = isTech
-    ? `<line x1="${(fix.x_m + 0.1).toFixed(3)}" y1="${(fix.y_m + fix.height_m * 0.3).toFixed(3)}" x2="${(fix.x_m + fix.width_m - 0.1).toFixed(3)}" y2="${(fix.y_m + fix.height_m * 0.3).toFixed(3)}" stroke="#7aa3b0" stroke-width="0.025" /><line x1="${(fix.x_m + 0.1).toFixed(3)}" y1="${(fix.y_m + fix.height_m * 0.7).toFixed(3)}" x2="${(fix.x_m + fix.width_m - 0.1).toFixed(3)}" y2="${(fix.y_m + fix.height_m * 0.7).toFixed(3)}" stroke="#7aa3b0" stroke-width="0.025" />`
+    ? `<line x1="${f(x + Math.min(0.1, w * 0.15))}" y1="${f(y + h * 0.3)}" x2="${f(x + w - Math.min(0.1, w * 0.15))}" y2="${f(y + h * 0.3)}" stroke="#7aa3b0" stroke-width="0.025" /><line x1="${f(x + Math.min(0.1, w * 0.15))}" y1="${f(y + h * 0.7)}" x2="${f(x + w - Math.min(0.1, w * 0.15))}" y2="${f(y + h * 0.7)}" stroke="#7aa3b0" stroke-width="0.025" />`
     : '';
-  const label = !ghost && fix.label
-    ? `<text x="${cx.toFixed(3)}" y="${cy.toFixed(3)}" text-anchor="middle" dominant-baseline="middle" font-size="0.21" font-weight="600" fill="${isTech ? '#234a57' : '#594b39'}" pointer-events="none">${escapeXml(fix.label)}</text>`
-    : '';
-  return `<g${transform}><rect x="${fix.x_m.toFixed(3)}" y="${fix.y_m.toFixed(3)}" width="${fix.width_m.toFixed(3)}" height="${fix.height_m.toFixed(3)}" rx="0.07" fill="${fill}" stroke="${stroke}" stroke-width="0.045" />${techLines}${label}</g>`;
+  return `<g${transform}><rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="0.07" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" />${techLines}${labelSvg(isTech ? '#234a57' : '#594b39')}</g>`;
 }
 
 function safeDomId(raw: string): string {

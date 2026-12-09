@@ -4,7 +4,10 @@ import {
   buildLocationTree,
   createSampleSitePlan,
   effectiveLevelFootprint,
+  FIXTURE_GROUPS,
+  FIXTURE_KINDS,
   floorLabel,
+  getFixturePreset,
   parseDottedLocation,
   resolveZonePaths,
   validateSitePlan,
@@ -19,8 +22,9 @@ import {
   resizeWallToLength,
   resolveOverlappingZones,
   siteToLocal,
+  snapPoint,
 } from './geometry.ts';
-import { decomposeWall, exportSitePlanSvg, renderArchitecturalBaseSvg } from './svg.ts';
+import { decomposeWall, exportSitePlanSvg, renderArchitecturalBaseSvg, renderFixtureSvg } from './svg.ts';
 import { getHeatmapLegend, samplePaletteHex, type SitePlanOverlay } from './overlays.ts';
 
 describe('siteplan schema & validation', () => {
@@ -116,11 +120,15 @@ describe('siteplan geometry, overlapping zones & stack clustering', () => {
     assert.equal(pointInPolygon([1.5, 8], customHouse), false);  // outside beside vindfang
   });
 
-  it('resizes a wall to an exact meter length', () => {
+  it('resizes a wall to an exact meter length including 1 cm', () => {
     const plan = createSampleSitePlan();
     const wall = plan.walls[0];
     const resized = resizeWallToLength(wall, 6.25);
     assert.ok(Math.abs(distanceM(resized.a, resized.b) - 6.25) < 0.01);
+
+    const tiny = resizeWallToLength(wall, 0.01);
+    assert.ok(Math.abs(distanceM(tiny.a, tiny.b) - 0.01) < 1e-4);
+    assert.deepEqual(snapPoint([1.234, 2.567], { gridM: 0.01 }), [1.23, 2.57]);
   });
 
   it('detects all overlapping zones at a point ordered most-specific first', () => {
@@ -265,5 +273,26 @@ describe('siteplan SVG decomposition & export', () => {
     assert.deepEqual(legend.ticks, ['16°C', '21°C', '26°C']);
     assert.equal(samplePaletteHex('temperature', 0), '#2563eb');
     assert.equal(samplePaletteHex('temperature', 1), '#ef4444');
+  });
+
+  it('renders all categorized fixture kinds with valid CSP-safe SVG symbols', () => {
+    assert.ok(FIXTURE_GROUPS.length >= 6);
+    assert.equal(FIXTURE_KINDS.length, FIXTURE_GROUPS.reduce((s, g) => s + g.items.length, 0));
+    for (const kind of FIXTURE_KINDS) {
+      const preset = getFixturePreset(kind);
+      const svg = renderFixtureSvg({
+        id: `f-${kind}`,
+        level_id: 'lvl:house-0',
+        kind,
+        label: preset.label,
+        x_m: 1,
+        y_m: 1,
+        width_m: preset.defaultW,
+        height_m: preset.defaultH,
+        rotation_deg: 0,
+      });
+      assert.ok(svg.startsWith('<g'), `Expected <g> for ${kind}`);
+      assert.ok(!svg.includes('style="'), `Unexpected inline style in ${kind}`);
+    }
   });
 });
